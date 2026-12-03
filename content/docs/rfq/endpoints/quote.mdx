@@ -73,7 +73,7 @@ The response may contain multiple quotes, sorted by API preference. **The quote 
 
 **`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants to receive. The API returns the exact source amount the user must deposit (`input.amount` in each quote). Intent routes accept `EXACT_OUTPUT` only when no swap is needed on either chain; for a route with a swap, they return `INVALID_REQUEST` and ask for `MIN_OUTPUT`.
 
-**`MIN_OUTPUT`** — `amount` is the minimum destination amount the user wants to receive. The API returns the exact source amount the user must deposit. The recipient receives at least `amount` (`output.minimumAmount` is never below it); on a route with a swap, any surplus over the minimum goes to the recipient. On a route without a swap, `MIN_OUTPUT` quotes the same as `EXACT_OUTPUT`.
+**`MIN_OUTPUT`** — `amount` is the minimum destination amount the user wants to receive. The API returns the exact source amount the user must deposit. The recipient receives at least `amount`.
 
 ### Slippage
 
