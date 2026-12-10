@@ -263,6 +263,14 @@ The ordered list of on-chain actions the user must execute, in sequence, to star
 
 The action envelope and all payload formats are documented in [User Actions](/rfq/actions). See the [full example](#full-example) below for a typical approve-and-transfer action sequence.
 
+## XRP Ledger
+
+The XRP Ledger is `xrpl:0` (`xrpl:1` on testnet). Its native token is `XRP`. An issued token is `<currency>.<issuer>`, where the currency code is three characters or 40 hex digits, e.g. `SHX.rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw` or `5041584700000000000000000000000000000000.rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw`. A `sender` or `recipient` there is a classic address (`r...`).
+
+**From the XRP Ledger.** Only XRP can be sent from the XRP Ledger for now. An issued token as `fromToken` answers `422 UNSUPPORTED_ROUTE`, even though [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens) lists it as a destination. The quote has one action, an [`xrpl_payment`](/rfq/actions#xrpl_payment): a `Payment` of `input.amount` drops to Axelar's XRPL account, with four memos. The relayer fee comes out of the input (`fees.user` is `included_in_quote`). Sign the payment as returned, or it won't match the quote.
+
+**To the XRP Ledger.** Before quoting, the API checks that the ledger would apply the final payment to `recipient`. If it wouldn't, the request fails with a code that names the fix: `DESTINATION_NOT_ACTIVATED`, `DESTINATION_NEEDS_TRUSTLINE` or `DESTINATION_REFUSES_PAYMENT`. If the check can't finish, it answers `503 DESTINATION_UNVERIFIED`. Retry shortly. See [Errors](#errors).
+
 ## Errors
 
 Invalid requests return an HTTP error status with a structured error body:
@@ -283,15 +291,22 @@ Invalid requests return an HTTP error status with a structured error body:
 | HTTP Status | Code | Meaning |
 |-------------|------|---------|
 | 400 | `INVALID_REQUEST` | Malformed body, missing required field, or invalid field value |
-| 400 | `AMOUNT_TOO_SMALL` | `amount` is below what the route can deliver |
+| 400 | `AMOUNT_TOO_SMALL` | `amount` is too small for the route: it rounds to zero at the destination token's decimals, it's no more than the relayer fee of a transfer from the XRP Ledger, or it would arrive on Solana as fewer than the 650,240 lamports of native SOL a new account needs |
 | 403 | `ADDRESS_BLOCKED` | `sender` or `recipient` is blocked |
 | 422 | `UNSUPPORTED_CHAIN` | `fromChain` or `toChain` is not supported |
 | 422 | `UNSUPPORTED_TOKEN` | `fromToken` or `toToken` is not supported on the given chain |
 | 422 | `UNSUPPORTED_ROUTE` | Both assets are supported but no backend serves this pair |
 | 422 | `AMOUNT_OUT_OF_RANGE` | `amount` is below the route minimum or above the route maximum |
-| 422 | other codes | The transfer cannot go through as quoted, and the code says why, e.g. `FLOW_LIMIT_EXCEEDED` or `ROUTE_CLOSED` |
+| 422 | `DESTINATION_NOT_ACTIVATED` | The XRP Ledger recipient's account doesn't hold the base reserve in XRP, and this payment wouldn't bring it there |
+| 422 | `DESTINATION_NEEDS_TRUSTLINE` | The XRP Ledger recipient has no trust line for the token, or one without room for the amount |
+| 422 | `DESTINATION_REFUSES_PAYMENT` | The XRP Ledger recipient's settings refuse the payment, e.g. a required destination tag, deposit authorization, or a trust line that is frozen or not authorized by the issuer |
+| 422 | `ROUTE_CLOSED` | The ITS hub froze or doesn't register one of the route's chains |
+| 422 | `FEE_UNPRICED` | The relayer fee estimate can't price every hop of the route in the token that pays it; try another token or destination |
+| 422 | other codes | The transfer can't go through as quoted, and the code says why, e.g. `FLOW_LIMIT_EXCEEDED` or `FEE_ON_TRANSFER_TOKEN` |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
+| 503 | `DESTINATION_UNVERIFIED` | The XRP Ledger couldn't confirm the recipient can receive the transfer; retry shortly |
+| 503 | `ROUTE_UNVERIFIED` | The ITS hub couldn't confirm the route is open; retry shortly |
 | 502, 503, 504 | e.g. `OVERLOADED` | A dependency is unavailable or at capacity; retry shortly |
 
 <Callout type="info">

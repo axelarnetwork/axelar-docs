@@ -160,6 +160,12 @@ The transfer will not be fulfilled and the refund has been submitted. `destinati
 }
 ```
 
+## XRP Ledger payments
+
+A payment from the XRP Ledger doesn't name its quote, so the API finds the quote for it. It looks for a payment from the quote's `sender` with the quote's amount and token, the same `destination_chain` and `destination_address` memos and, for XRP, the same `gas_fee_amount`, made between 30 seconds before the quote was served and 24 hours after. A payment that differs from the quote's [`xrpl_payment`](/rfq/actions#xrpl_payment) never matches.
+
+Until a payment matches, the quote reads `AWAITING_DEPOSIT`. If none does, it reads `NOT_FOUND` 25 hours after the quote was served, an hour after the window closes.
+
 ## Errors
 
 | HTTP Status | Code | Meaning |
