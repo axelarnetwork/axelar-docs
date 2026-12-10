@@ -42,6 +42,8 @@ The response may contain multiple quotes, sorted by API preference. **The quote 
 | `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (e.g. `100` = 1%). See [Slippage](#slippage). |
 | `options` | object | No | Per-request preferences that shape the returned quote without changing its economics. See [Options](#options). |
 
+When `toChain` equals `fromChain`, the quote is a swap on that chain, served by the `same-chain` backend. Its tokens may be the chain's native token or any ERC-20 on it, whether or not [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens) lists them. A chain without swap support answers `UNSUPPORTED_ROUTE`.
+
 ### Options
 
 `options` carries optional preferences about how the quote is built. Omitting the object, or any field inside it, applies the defaults below. Unknown fields are rejected with `INVALID_REQUEST`.
@@ -71,11 +73,11 @@ The response may contain multiple quotes, sorted by API preference. **The quote 
 
 **`EXACT_INPUT`** — `amount` is the exact source amount the user will send. The API returns the destination amount the user should receive.
 
-**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants to receive. The API returns the exact source amount the user must deposit (`input.amount` in each quote).
+**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants to receive. The API returns the exact source amount the user must deposit (`input.amount` in each quote). For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it.
 
 ### Slippage
 
-`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points. It is only meaningful for quotes whose output is determined at execution time — for example, a route that swaps into `toToken` on a destination-chain DEX. For such quotes the API sets `output.minimumAmount = output.amount × (1 − slippageTolerance / 10_000)` (since `slippageTolerance` is in basis points), and the transfer reverts (and refunds) rather than delivering less than `output.minimumAmount`.
+`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points. It is only meaningful for quotes whose output is determined at execution time — for example, a same-chain swap, or a route that swaps into `toToken` on a destination-chain DEX. For such quotes, on an `EXACT_INPUT` request, the API sets `output.minimumAmount = output.amount × (1 − slippageTolerance / 10_000)` (since `slippageTolerance` is in basis points), and the transfer reverts (and refunds) rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` request `output.minimumAmount` is the requested `amount`, and the tolerance raises `input.amount` instead.
 
 For quotes with a guaranteed output — where the backend commits to the amount — there is no execution-time variance, so `slippageTolerance` has **no effect**: `output.minimumAmount` equals `output.amount`. The field is always accepted and never causes an error; it simply does nothing when the route has no output variance to bound.
 
@@ -97,7 +99,7 @@ If omitted, a default tolerance is applied to quotes that require it. To tell wh
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `quoteId` | string | Unique identifier for this quote. Used for execution tracking and status lookups. |
+| `quoteId` | string | Unique identifier for this quote: `quote_` followed by a UUID, issued by the API whichever route serves the quote. Used for execution tracking and status lookups. |
 | `selectionReason` | string | Why this quote is ranked where it is, e.g. `highest_output`. |
 | `backend` | object | The execution route serving this quote ([Backend](#backend)) |
 | `estimatedTimeSeconds` | number | Estimated end-to-end fulfillment time, in seconds |
@@ -126,9 +128,9 @@ Identifies the execution route serving the quote, with route-specific tracking f
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `type` | string | Route type: `intent`, `its`, `gateway`, or `gateway-express` |
+| `type` | string | Route type: `intent`, `its`, `gateway`, `gateway-express`, or `same-chain` |
 | `name` | string | Human-readable route name |
-| `tracking` | object | Route-specific identifiers for tracking fulfillment (e.g. `swapId` for intent routes) |
+| `tracking` | object | The route's own identifier for the transfer, next to the API's `quoteId`: `swapId` for `intent` routes, `actionId` for Axelar backends, and their own ID for the rest of the integrations |
 | `metadata` | object | Additional route-specific data |
 
 ### Validity
@@ -281,12 +283,16 @@ Invalid requests return an HTTP error status with a structured error body:
 | HTTP Status | Code | Meaning |
 |-------------|------|---------|
 | 400 | `INVALID_REQUEST` | Malformed body, missing required field, or invalid field value |
+| 400 | `AMOUNT_TOO_SMALL` | `amount` is below what the route can deliver |
+| 403 | `ADDRESS_BLOCKED` | `sender` or `recipient` is blocked |
 | 422 | `UNSUPPORTED_CHAIN` | `fromChain` or `toChain` is not supported |
 | 422 | `UNSUPPORTED_TOKEN` | `fromToken` or `toToken` is not supported on the given chain |
 | 422 | `UNSUPPORTED_ROUTE` | Both assets are supported but no backend serves this pair |
 | 422 | `AMOUNT_OUT_OF_RANGE` | `amount` is below the route minimum or above the route maximum |
+| 422 | other codes | The transfer cannot go through as quoted, and the code says why, e.g. `FLOW_LIMIT_EXCEEDED` or `ROUTE_CLOSED` |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
+| 502, 503, 504 | e.g. `OVERLOADED` | A dependency is unavailable or at capacity; retry shortly |
 
 <Callout type="info">
   A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later or try a different amount.
@@ -317,7 +323,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
 {
   "quotes": [
     {
-      "quoteId": "quote_123",
+      "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
       "selectionReason": "highest_output",
       "backend": {
         "type": "intent",

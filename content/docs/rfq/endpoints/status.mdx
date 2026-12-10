@@ -15,21 +15,21 @@ The response uses a normalized `state` that is the same across all backends, plu
 
 | Query Parameter | Type | Required | Description |
 |-----------------|------|----------|-------------|
-| `quoteId` | string | Always | The identifier returned with a quote from `POST /rfq/v1/quote`. It identifies the specific quote and its backend. |
+| `quoteId` | string | Always | The identifier returned with a quote from `POST /rfq/v1/quote`. It identifies the specific quote, whichever backend serves it. |
 
 <Callout type="warn">
   Execute one quote per source transaction. Bundling multiple quotes into a single transaction is not supported yet.
 </Callout>
 
 ```bash
-curl 'https://api.axelar.network/rfq/v1/status?quoteId=quote_123'
+curl 'https://api.axelar.network/rfq/v1/status?quoteId=quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10'
 ```
 
 ## Response
 
 ```json
 {
-  "quoteId": "quote_123",
+  "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
   "state": "DONE",
   "backend": {
     "type": "intent",
@@ -62,7 +62,7 @@ curl 'https://api.axelar.network/rfq/v1/status?quoteId=quote_123'
 | `state` | string | Normalized transfer state. See [States](#states). |
 | `backend` | object | The execution route serving the transfer ([Backend](/rfq/endpoints/quote#backend)) |
 | `source` | object \| null | Source-chain execution: `chain`, `txHash`, `messageId`, `timestamp`. Null until the source transaction is observed. |
-| `destination` | object \| null | Destination-chain delivery: `chain`, `txHash`, `timestamp`. Null until delivered. |
+| `destination` | object \| null | Destination-chain delivery: `chain`, `txHash`, `timestamp`. Null until delivered. A `same-chain` swap pays out in its source transaction, so this names that transaction again. |
 | `output` | object \| null | What the recipient actually received: `chain`, `token`, `amount`. Populated on [`DONE`](#states). |
 | `refund` | object \| null | The refund returned to the user on the source chain: `chain`, `token`, `amount`, `txHash`. Populated only once the source-chain refund transaction is observed — it is `null` through [`REFUND_PENDING`](#states) and [`REFUND_INITIATED`](#states), and populated on [`REFUNDED`](#states). |
 | `details` | object | Backend-specific status context. Shape depends on `backend.type`; treat as informational. |
@@ -96,7 +96,7 @@ The quote is known but no source-chain transaction has been observed yet.
 
 ```json
 {
-  "quoteId": "quote_123",
+  "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
   "state": "AWAITING_DEPOSIT",
   "backend": {
     "type": "intent",
@@ -116,7 +116,7 @@ The source transaction has landed and the transfer is in flight; the destination
 
 ```json
 {
-  "quoteId": "quote_123",
+  "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
   "state": "PENDING",
   "backend": {
     "type": "intent",
@@ -141,7 +141,7 @@ The transfer will not be fulfilled and the refund has been submitted. `destinati
 
 ```json
 {
-  "quoteId": "quote_123",
+  "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
   "state": "REFUND_INITIATED",
   "backend": {
     "type": "intent",
@@ -167,3 +167,4 @@ The transfer will not be fulfilled and the refund has been submitted. `destinati
 | 400 | `INVALID_REQUEST` | `quoteId` was not provided, or is malformed |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
+| 502, 503, 504 | e.g. `UPSTREAM_ERROR` | The status backend is unavailable or at capacity; retry shortly |

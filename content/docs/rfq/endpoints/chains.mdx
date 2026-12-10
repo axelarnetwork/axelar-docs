@@ -68,7 +68,7 @@ curl 'https://api.axelar.network/rfq/v1/chains'
 |-------|------|-------------|
 | `chainId` | string | CAIP-2 chain identifier. Use this value in quote requests. |
 | `chainLabel` | string | User-friendly display name, e.g. `"Ethereum Mainnet"`, `"Solana Mainnet"` |
-| `chainType` | string | Chain family: `evm`, `solana`, or `stellar`. Determines which [action payload types](/rfq/actions) quotes on this chain use. |
+| `chainType` | string | Chain family: `evm`, `solana`, `xrpl`, or `stellar`. Determines which [action payload types](/rfq/actions) quotes on this chain use. |
 | `nativeToken` | object | The chain's native token: `symbol` and `decimals`. Gas fees in quotes are denominated in this token. |
 
 `chainType` maps to action payloads as follows:
