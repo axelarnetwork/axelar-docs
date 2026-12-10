@@ -99,3 +99,67 @@ Send the specified amount to the deposit address.
   "token": "..."
 }
 ```
+
+### `xrpl_payment`
+
+An unsigned XRP Ledger `Payment` to sign and submit. A quote from the XRP Ledger has one action, of type `transaction`, with this payload.
+
+```json
+{
+  "type": "xrpl_payment",
+  "transaction": {
+    "TransactionType": "Payment",
+    "Account": "r4So7vWgn3MLB6v6kPsZqbEAPh9Lkddnqj",
+    "Destination": "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw",
+    "Amount": "500000",
+    "Flags": 0,
+    "Memos": [
+      {
+        "Memo": {
+          "MemoType": "74797065",
+          "MemoData": "696e746572636861696e5f7472616e73666572"
+        }
+      },
+      {
+        "Memo": {
+          "MemoType": "64657374696e6174696f6e5f61646472657373",
+          "MemoData": "38663363663761643233636433636164626439373335616666393538303233323339633661303633"
+        }
+      },
+      {
+        "Memo": {
+          "MemoType": "64657374696e6174696f6e5f636861696e",
+          "MemoData": "7872706c2d65766d"
+        }
+      },
+      {
+        "Memo": {
+          "MemoType": "6761735f6665655f616d6f756e74",
+          "MemoData": "37393334"
+        }
+      }
+    ]
+  }
+}
+```
+
+| Field | Description |
+|-------|-------------|
+| `Account` | The quote's `sender` |
+| `Destination` | Axelar's XRPL account: `rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw` on mainnet |
+| `Amount` | The quote's `input.amount` in drops (1 XRP = 1,000,000 drops), relayer fee included |
+| `Flags` | Always `0` |
+| `Memos` | Four memos, in the order below |
+
+Each memo's `MemoType` and `MemoData` are hex-encoded text. Decoded, the example above reads:
+
+| `MemoType` | `MemoData` | Example |
+|------------|------------|---------|
+| `type` | Always `interchain_transfer` | `interchain_transfer` |
+| `destination_address` | The recipient's address bytes as lowercase hex, without `0x` | `8f3cf7ad23cd3cadbd9735aff958023239c6a063` |
+| `destination_chain` | The destination's Axelar chain name | `xrpl-evm` |
+| `gas_fee_amount` | The relayer fee, which `Amount` includes, in drops | `7934` |
+
+<Callout type="warn">
+  Sign the transaction as returned. A wallet may add `Fee`, `Sequence`, `SigningPubKey` and `LastLedgerSequence`, and nothing else. Axelar refuses a payment with any flag set, `tfFullyCanonicalSig` included, and the funds stay in Axelar's account with no refund. A payment with another `Amount` or `gas_fee_amount` doesn't match the quote, so [`GET /rfq/v1/status`](/rfq/endpoints/status#xrp-ledger-payments) never finds it. Another destination memo sends the funds to whatever it names.
+</Callout>

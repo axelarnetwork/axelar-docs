@@ -50,6 +50,15 @@ curl 'https://api.axelar.network/rfq/v1/chains'
       }
     },
     {
+      "chainId": "xrpl:0",
+      "chainLabel": "XRP Ledger",
+      "chainType": "xrpl",
+      "nativeToken": {
+        "symbol": "XRP",
+        "decimals": 6
+      }
+    },
+    {
       "chainId": "stellar:pubnet",
       "chainLabel": "Stellar Mainnet",
       "chainType": "stellar",
@@ -77,7 +86,12 @@ curl 'https://api.axelar.network/rfq/v1/chains'
 |-------------|---------------|
 | `evm` | [`evm_transaction`](/rfq/actions#evm_transaction) |
 | `solana` | [`solana_instructions`](/rfq/actions#solana_instructions) |
+| `xrpl` | [`xrpl_payment`](/rfq/actions#xrpl_payment) |
 | `stellar` | [`deposit_address`](/rfq/actions#deposit_address) |
+
+<Callout type="warn">
+  A client that decodes `chainType` strictly as `evm` or `solana` fails on `xrpl`. Accept unknown values, or skip the chains whose type you don't handle.
+</Callout>
 
 ## Errors
 
