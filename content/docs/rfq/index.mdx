@@ -6,7 +6,7 @@ icon: BookOpen
 
 The Axelar RFQ API provides executable cross-chain quotes through a single request-for-quote interface. Given a source asset, a destination asset, and an amount, the API returns one or more quotes, each containing the exact economics of the transfer (input, output, fees, timing, expiry) and the exact on-chain actions required to execute it.
 
-Quotes are priced across multiple Axelar-backed execution routes — including intent-based fills, Interchain Token Service (ITS) transfers, and Axelar gateway transfers — and the API selects and ranks the best available options for each request. Integrators interact with one consistent schema regardless of which route fulfills the transfer.
+Quotes are priced across multiple Axelar-backed execution routes — including intent-based fills, Interchain Token Service (ITS) transfers, Axelar gateway transfers, and same-chain swaps — and the API selects and ranks the best available options for each request. Integrators interact with one consistent schema regardless of which route fulfills the transfer.
 
 <Callout title="Using an AI agent?">
   Give it [`llms.txt`](https://docs.axelar.dev/llms.txt): an index of every page
@@ -25,8 +25,8 @@ All endpoints are versioned under the `/rfq/v1` path prefix. No authentication i
 
 ## Conventions
 
-- **Chains** are identified with [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) identifiers, e.g. `eip155:1` (Ethereum), `eip155:42161` (Arbitrum), `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` (Solana), `stellar:pubnet` (Stellar).
-- **Tokens** are identified by their chain-native address: ERC-20 address on EVM chains, mint address on Solana, asset identifier on Stellar. Native tokens use a per-chain convention documented under [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens#native-tokens).
+- **Chains** are identified with [CAIP-2](https://chainagnostic.org/CAIPs/caip-2) identifiers, e.g. `eip155:1` (Ethereum), `eip155:42161` (Arbitrum), `solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp` (Solana), `xrpl:0` (XRP Ledger), `stellar:pubnet` (Stellar).
+- **Tokens** are identified by their chain-native address: ERC-20 address on EVM chains, mint address on Solana, `<currency>.<issuer>` on the XRP Ledger, asset identifier on Stellar. Native tokens use a per-chain convention documented under [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens#native-tokens).
 - **Amounts** are strings in the token's base (smallest) units, e.g. `"1000000"` for 1 USDC.
 - **Timestamps** are ISO 8601 UTC strings.
 - All endpoints accept and return `application/json`.
