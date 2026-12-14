@@ -147,9 +147,9 @@ An unsigned XRP Ledger `Payment` to sign and submit. A quote from the XRP Ledger
 |-------|-------------|
 | `Account` | The quote's `sender` |
 | `Destination` | Axelar's XRPL account: `rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw` on mainnet |
-| `Amount` | The quote's `input.amount` in drops (1 XRP = 1,000,000 drops), relayer fee included |
+| `Amount` | The quote's `input.amount`, relayer fee included: XRP in drops (1 XRP = 1,000,000 drops), an issued token as an object (see below) |
 | `Flags` | Always `0` |
-| `Memos` | Four memos, in the order below |
+| `Memos` | Four memos, in the order below, and a fifth for an unwrap |
 
 Each memo's `MemoType` and `MemoData` are hex-encoded text. Decoded, the example above reads:
 
@@ -158,7 +158,21 @@ Each memo's `MemoType` and `MemoData` are hex-encoded text. Decoded, the example
 | `type` | Always `interchain_transfer` | `interchain_transfer` |
 | `destination_address` | The recipient's address bytes as lowercase hex, without `0x` | `8f3cf7ad23cd3cadbd9735aff958023239c6a063` |
 | `destination_chain` | The destination's Axelar chain name | `xrpl-evm` |
-| `gas_fee_amount` | The relayer fee, which `Amount` includes, in drops | `7934` |
+| `gas_fee_amount` | The relayer fee, which `Amount` includes: drops of XRP, or an issued token's value | `7934` |
+
+An issued token's `Amount` is `{currency, issuer, value}`. `currency` and `issuer` are the two parts of its `<currency>.<issuer>` address, and `value` is `input.amount` at the token's `decimals`, as a decimal string. Sending 47966.8106529 SHX (`input.amount` `479668106529`, 7 decimals) with a 4.1234913 SHX relayer fee, `Amount` reads as below and the `gas_fee_amount` memo as `4.1234913`:
+
+```json
+{
+  "Amount": {
+    "currency": "SHX",
+    "issuer": "rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw",
+    "value": "47966.8106529"
+  }
+}
+```
+
+A token delivered as the native asset it wraps, such as SOL from the XRP Ledger to native SOL on Solana, goes through the destination's unwrapper. `destination_address` names the unwrapper, and a fifth memo, `payload`, holds what the unwrapper reads, the recipient included. Its `MemoData` is those bytes in hex, not hex-encoded text.
 
 <Callout type="warn">
   Sign the transaction as returned. A wallet may add `Fee`, `Sequence`, `SigningPubKey` and `LastLedgerSequence`, and nothing else. Axelar refuses a payment with any flag set, `tfFullyCanonicalSig` included, and the funds stay in Axelar's account with no refund. A payment with another `Amount` or `gas_fee_amount` doesn't match the quote, so [`GET /rfq/v1/status`](/rfq/endpoints/status#xrp-ledger-payments) never finds it. Another destination memo sends the funds to whatever it names.
