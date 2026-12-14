@@ -82,6 +82,8 @@ curl 'https://api.axelar.network/rfq/v1/status?quoteId=quote_0b6e6c4e-3c0b-4a43-
 
 `NOT_FOUND` is returned with HTTP `200`: a well-formed lookup for an identifier the API does not (yet) recognize is not an error.
 
+On `its`, `gateway` and `gateway-express` routes, `state` only moves forward. Once a poll returns `PENDING` or any later state, no later poll returns `AWAITING_DEPOSIT` or `NOT_FOUND`. `FAILED` can still turn `DONE` when the destination call is retried. Once a poll returns `DONE` or `REFUNDED`, every later poll returns that same state with the same `destination` and `output`. On these routes `DONE` always carries `destination`: the transfer reads `PENDING` until its destination transaction is known.
+
 A refund advances `REFUND_PENDING` (decided), `REFUND_INITIATED` (submitted), `REFUNDED` (landed on the source chain). Only `REFUNDED` is terminal: it is the single state that confirms the user has their funds back, and the only one where `refund` is populated. Do not treat `REFUND_INITIATED` as settlement.
 
 <Callout type="warn">
