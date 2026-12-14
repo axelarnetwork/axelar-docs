@@ -312,6 +312,7 @@ Invalid requests return an HTTP error status with a structured error body:
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
 | 503 | `DESTINATION_UNVERIFIED` | The XRP Ledger couldn't confirm the recipient can receive the transfer, or Axelar's XRPL account can't pay the token out right now; retry later |
 | 503 | `ROUTE_UNVERIFIED` | The ITS hub couldn't confirm the route is open; retry shortly |
+| 503 | `FEE_UNAVAILABLE` | The relayer fee couldn't be estimated right now; retry shortly |
 | 502, 503, 504 | e.g. `OVERLOADED` | A dependency is unavailable or at capacity; retry shortly |
 
 <Callout type="info">
