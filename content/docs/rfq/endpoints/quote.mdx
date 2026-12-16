@@ -1,15 +1,15 @@
 ---
 title: Get a Quote
-description: Request executable cross-chain quotes for a source/destination asset pair.
+description: Request executable quotes for cross-chain transfers and same-chain swaps.
 ---
 
 ```
 POST /rfq/v1/quote
 ```
 
-Returns executable cross-chain quotes for transferring value from a source asset to a destination asset. Each quote contains the full economics of the transfer (input, output, fees, estimated time, expiry) and the ordered list of on-chain actions the user must execute.
+Returns executable quotes for transferring value between chains or swapping tokens on the same chain. Each quote contains the full economics of the execution (input, output, fees, estimated time, expiry) and the ordered list of on-chain actions the user must execute.
 
-The response may contain multiple quotes, sorted by API preference. **The quote at index `0` is the recommended quote.**
+The response may contain multiple quotes from different execution routes, sorted by API preference. **The quote at index `0` is the recommended quote.**
 
 ## Request
 
@@ -19,7 +19,7 @@ The response may contain multiple quotes, sorted by API preference. **The quote 
   "fromToken": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
   "toChain": "eip155:8453",
   "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-  "amount": "1000000",
+  "amount": "100000000",
   "orderType": "EXACT_INPUT",
   "sender": "0x...",
   "recipient": "0x...",
@@ -32,14 +32,14 @@ The response may contain multiple quotes, sorted by API preference. **The quote 
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `fromChain` | string | Yes | Source chain, CAIP-2 identifier |
-| `fromToken` | string | Yes | Source token address on `fromChain` |
-| `toChain` | string | Yes | Destination chain, CAIP-2 identifier |
-| `toToken` | string | Yes | Destination token address on `toChain` |
-| `amount` | string | Yes | Amount in base units. Interpreted according to `orderType` |
+| `fromToken` | string | Yes | Source token identifier on `fromChain`. See [Native tokens](/rfq/endpoints/tokens#native-tokens) for native assets. |
+| `toChain` | string | Yes | Destination chain, CAIP-2 identifier. Set equal to `fromChain` to request a same-chain swap. |
+| `toToken` | string | Yes | Destination token identifier on `toChain` |
+| `amount` | string | Yes | Amount in base units, as a decimal string. Interpreted according to `orderType`. |
 | `orderType` | string | Yes | `EXACT_INPUT`, `EXACT_OUTPUT`, or `MIN_OUTPUT`. See [Order Types](#order-types). |
-| `sender` | string | Yes | Address that will execute the actions and provide the input funds |
+| `sender` | string | Yes | Address that will execute the actions and provide the input funds. For smart wallets, pass the account address that calls the contract (`msg.sender`), not the signing key. |
 | `recipient` | string | Yes | Address that receives the output on `toChain` |
-| `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (e.g. `100` = 1%). See [Slippage](#slippage). |
+| `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (`0`–`10000`; e.g. `100` = 1%). See [Slippage](#slippage). |
 | `options` | object | No | Per-request preferences that shape the returned quote without changing its economics. See [Options](#options). |
 
 When `toChain` equals `fromChain`, the quote is a swap on that chain, served by the `same-chain` backend. Its tokens may be the chain's native token or any ERC-20 on it, whether or not [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens) lists them. A chain without swap support answers `UNSUPPORTED_ROUTE`.
@@ -58,7 +58,7 @@ When `toChain` equals `fromChain`, the quote is a swap on that chain, served by 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `approvalMode` | string | `EXACT` | How much allowance the generated [`approval` action](/rfq/actions#action-types) requests. |
+| `approvalMode` | string | `EXACT` | How much allowance a generated [`approval` action](/rfq/actions#action-types) requests. |
 
 **`approvalMode` values**
 
@@ -67,23 +67,23 @@ When `toChain` equals `fromChain`, the quote is a swap on that chain, served by 
 | `EXACT` | The approval action requests exactly the quote's `input.amount`, leaving no residual allowance after the transfer |
 | `MAX` | The approval action requests an unlimited allowance, which remains standing after the transfer |
 
-`approvalMode` only affects the `approval` action in the returned `actions` array. It has no effect on quotes that carry no approval action — native-token inputs, or a `sender` that already holds a sufficient allowance.
+`approvalMode` only affects `approval` actions in the returned `actions` array. It has no effect on quotes that carry no approval action — such as native-token inputs, non-EVM sources, or a `sender` that already holds a sufficient allowance.
 
 ### Order Types
 
-**`EXACT_INPUT`** — `amount` is the exact source amount the user will send. The API returns the destination amount the user should receive.
+**`EXACT_INPUT`** — `amount` is the exact source amount the user will send (`input.amount`). The quote returns the expected destination amount (`output.amount`) and the guaranteed minimum (`output.minimumAmount`).
 
-**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants to receive. The API returns the exact source amount the user must deposit (`input.amount` in each quote). For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support this; using `MIN_OUTPUT` is encouraged when possible.
+**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support exact-output delivery; using `MIN_OUTPUT` is encouraged when a guaranteed minimum is acceptable.
 
-**`MIN_OUTPUT`** — `amount` is the minimum destination amount the user wants to receive. The API returns the exact source amount the user must deposit. The recipient receives at least `amount`.
+**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. The recipient receives at least `amount`, and on routes with execution-time pricing any surplus goes to the recipient.
 
 ### Slippage
 
-`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points. It is only meaningful for quotes whose output is determined at execution time — for example, a same-chain swap, or a route that swaps into `toToken` on a destination-chain DEX. For such quotes, on an `EXACT_INPUT` request, the API sets `output.minimumAmount = output.amount × (1 − slippageTolerance / 10_000)` (since `slippageTolerance` is in basis points), and the transfer reverts (and refunds) rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` request `output.minimumAmount` is the requested `amount`, and the tolerance raises `input.amount` instead.
+`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points (`0`–`10000`). It applies to quotes whose output depends on execution-time pricing — for example, a same-chain swap or a route that swaps into `toToken` on a destination-chain DEX. On an `EXACT_INPUT` request, `output.minimumAmount` reflects the slippage floor enforced on-chain, and execution reverts rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` or `MIN_OUTPUT` request, `output.minimumAmount` is at least the requested `amount`, and the tolerance raises `input.amount` instead.
 
-For quotes with a guaranteed output — where the backend commits to the amount — there is no execution-time variance, so `slippageTolerance` has **no effect**: `output.minimumAmount` equals `output.amount`. The field does nothing when the route has no output variance to bound.
+For quotes with a firm output — where the route delivers a fixed amount with no execution-time price variance — `slippageTolerance` has no effect and `output.minimumAmount` equals `output.amount`.
 
-If omitted, a default tolerance is applied to quotes that require it. To tell whether a given quote's output is firm or subject to slippage, compare `output.amount` and `output.minimumAmount` (see [Input and Output](#input-and-output)).
+When omitted, routes that need a tolerance apply their own default. Some routes also enforce a minimum tolerance. To determine whether a returned quote has firm or floating output, always compare `output.minimumAmount` and `output.amount` directly (see [Input and Output](#input-and-output)) rather than hardcoding assumptions per backend.
 
 ## Response
 
@@ -101,19 +101,19 @@ If omitted, a default tolerance is applied to quotes that require it. To tell wh
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `quoteId` | string | Unique identifier for this quote: `quote_` followed by a UUID, issued by the API whichever route serves the quote. Used for execution tracking and status lookups. |
-| `selectionReason` | string | Why this quote is ranked where it is, e.g. `highest_output`. |
+| `quoteId` | string | Unique identifier for this quote: `quote_` followed by a UUID, issued by the API whichever route serves the quote. Pass to [`GET /rfq/v1/status`](/rfq/endpoints/status) to track execution. |
+| `selectionReason` | string | Informational reason why this quote is ranked at its position (e.g. `preferred_backend`, `alternative`, `only_route`, `best_available`, `highest_output`). Treat as an extensible string. |
 | `backend` | object | The execution route serving this quote ([Backend](#backend)) |
 | `estimatedTimeSeconds` | number | Estimated end-to-end fulfillment time, in seconds |
 | `validity` | object | Quote expiry and deadline semantics ([Validity](#validity)) |
-| `input` | object | What the user deposits ([Input and Output](#input-and-output)) |
+| `input` | object | What the user sends/deposits ([Input and Output](#input-and-output)) |
 | `output` | object | What the recipient receives ([Input and Output](#input-and-output)) |
 | `fees` | object | Aggregate fee breakdown ([Fees](#fees)) |
 | `actions` | array | Ordered on-chain actions to execute the quote ([Actions](#actions)) |
 
 ### Backend
 
-Identifies the execution route serving the quote, with route-specific tracking fields.
+Identifies the execution route serving the quote, along with route-specific tracking and metadata fields.
 
 ```json
 {
@@ -130,10 +130,10 @@ Identifies the execution route serving the quote, with route-specific tracking f
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `type` | string | Route type: `intent`, `its`, `gateway`, `gateway-express`, or `same-chain` |
-| `name` | string | Human-readable route name |
-| `tracking` | object | The route's own identifier for the transfer, next to the API's `quoteId`: `swapId` for `intent` routes, `actionId` for Axelar backends, and their own ID for the rest of the integrations |
-| `metadata` | object | Additional route-specific data |
+| `type` | string | Execution route discriminator: `intent`, `its`, `gateway`, `gateway-express`, or `same-chain` |
+| `name` | string | Human-readable route provider name |
+| `tracking` | object | The route's own identifier for the transfer, next to the API's `quoteId`: `swapId` for `intent` routes, `actionId` for Axelar backends, and their own ID for other integrations (or `{}` when none applies) |
+| `metadata` | object | Additional route-specific metadata (e.g. `{ "provider": "acme-dex" }` or `{}`) |
 
 ### Validity
 
@@ -149,57 +149,63 @@ Quotes expire. The `validity` object describes when the quote must be acted on.
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `type` | string | Validity scheme. Currently `expires_at`. |
-| `quoteExpiresAt` | string | The user must submit the first action before this timestamp. After it, request a fresh quote. |
-| `fulfillmentDeadline` | string | Latest time the transfer will be fulfilled on the destination chain. Only present when the route provides this guarantee. |
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `type` | string | Yes | Validity scheme. Currently `"expires_at"`. |
+| `quoteExpiresAt` | string | Yes | ISO 8601 UTC timestamp by which the user must submit the first action. After this, request a fresh quote. |
+| `fulfillmentDeadline` | string | No | Latest time the transfer will be fulfilled on the destination chain. Omitted when the route does not provide a fixed fulfillment deadline. |
+
+Some routes may include additional route-specific timestamps in `validity` (for example, `depositDeadline`). Integrators should rely on `quoteExpiresAt` as the universal quote expiry field.
 
 ### Input and Output
 
-For executable quotes, `input.amount` is always the **exact amount the user must deposit** — including for `EXACT_OUTPUT` and `MIN_OUTPUT` requests, where it is the computed source amount.
+For executable quotes, `input.amount` is always the **exact amount the user must send** — including for `EXACT_OUTPUT` and `MIN_OUTPUT` requests, where it is the computed source amount.
 
 ```json
 {
   "input": {
     "chain": "eip155:42161",
     "token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-    "amount": "1000000",
-    "amountUsdApprox": "1.00"
+    "amount": "100000000",
+    "amountUsdApprox": "100.00"
   },
   "output": {
     "chain": "eip155:8453",
     "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    "amount": "995000",
-    "minimumAmount": "995000",
-    "amountUsdApprox": "0.995"
+    "amount": "99750000",
+    "minimumAmount": "99750000",
+    "amountUsdApprox": "99.75"
   }
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `chain` | string | CAIP-2 chain identifier |
-| `token` | string | Token address |
-| `amount` | string | Amount in base units. On `input`: exact deposit required. On `output`: expected amount received. |
-| `minimumAmount` | string | (`output` only) Guaranteed minimum the recipient receives. Always present. See note below. |
-| `amountUsdApprox` | string | Approximate USD value. Informational only; may be omitted. |
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `chain` | string | Yes | CAIP-2 chain identifier |
+| `token` | string | Yes | Token identifier |
+| `amount` | string | Yes | Amount in base units. On `input`: exact amount required. On `output`: expected amount received. |
+| `minimumAmount` | string | No (`output` only) | Guaranteed minimum the recipient receives, enforced on-chain. Populated by all current routes; fall back to `output.amount` if omitted. |
+| `amountUsdApprox` | string | No | Approximate USD value. Informational only; omitted when unavailable. |
 
-`output.minimumAmount` is always populated and is the **guaranteed worst-case output** — it is the value enforced on-chain as the minimum the recipient will accept. Use it (not `output.amount`) when wiring an on-chain minimum-received check.
+Use `output.minimumAmount` (not `output.amount`) when evaluating worst-case output or wiring an on-chain minimum-received check:
 
-- **Firm output** (the backend commits to the amount, or a same-token transfer with no swap): `minimumAmount == amount`. There is no execution-time variance; the recipient receives `amount`.
-- **Floating output** (route includes a swap priced at execution time): `minimumAmount < amount`. The recipient receives somewhere in `[minimumAmount, amount]` (and `minimumAmount` is governed by [`slippageTolerance`](#slippage)). If the route cannot deliver at least `minimumAmount`, the transfer reverts and the user is refunded rather than receiving less. Which case applies is decided **per quote** by how the route is fulfilled.
+- **Firm output** (`minimumAmount == amount`): there is no execution-time price variance; the recipient receives `amount`.
+- **Floating output** (`minimumAmount < amount`): the route includes execution-time swap pricing governed by [`slippageTolerance`](#slippage). The recipient receives at least `minimumAmount` (and may receive more than `output.amount` on positive slippage), or execution reverts rather than delivering less than `minimumAmount`.
 
 ### Fees
 
-Fees are reported as quote-level aggregates. `userGas` is paid on top of the quote; the other lines are already reflected in the quoted amounts.
+Fees are reported as quote-level aggregates. **Every field in `fees` is optional** and may be omitted (or `null` for `integrator`) when not applicable, zero, or not reported by the serving route.
+
+<Callout type="info">
+  Always inspect each present fee entry's `quoteTreatment` and `paymentMethod` rather than assuming fees are paid inside or outside the quote. For example, `fees.user` is `included_in_quote` on some routes (deducted from input, route, or output amounts) and `outside_quote` with `paymentMethod: "tx_value"` on others (sent as native transaction value on top of `input.amount`).
+</Callout>
 
 ```json
 {
   "fees": {
     "userGas": {
-      "amount": "1200000000000000",
-      "amountUsdApprox": "4.20",
+      "amount": "120000000000000",
+      "amountUsdApprox": "0.42",
       "token": {
         "chain": "eip155:42161",
         "symbol": "ETH",
@@ -209,8 +215,8 @@ Fees are reported as quote-level aggregates. `userGas` is paid on top of the quo
       "quoteTreatment": "outside_quote"
     },
     "user": {
-      "amount": "2500000",
-      "amountUsdApprox": "2.50",
+      "amount": "250000",
+      "amountUsdApprox": "0.25",
       "token": {
         "chain": "eip155:42161",
         "symbol": "USDC",
@@ -220,16 +226,35 @@ Fees are reported as quote-level aggregates. `userGas` is paid on top of the quo
       "quoteTreatment": "included_in_quote"
     },
     "protocol": {
-      "amount": "2000000",
-      "amountUsdApprox": "2.00",
-      "token": { "chain": "eip155:42161", "symbol": "USDC", "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
+      "amount": "200000",
+      "amountUsdApprox": "0.20",
+      "token": {
+        "chain": "eip155:42161",
+        "symbol": "USDC",
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+      },
+      "paymentMethod": "input_token",
+      "quoteTreatment": "included_in_quote"
+    },
+    "dex": {
+      "amount": "0",
+      "amountUsdApprox": "0.00",
+      "token": {
+        "chain": "eip155:42161",
+        "symbol": "USDC",
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+      },
       "paymentMethod": "input_token",
       "quoteTreatment": "included_in_quote"
     },
     "execution": {
-      "amount": "500000",
-      "amountUsdApprox": "0.50",
-      "token": { "chain": "eip155:42161", "symbol": "USDC", "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831" },
+      "amount": "50000",
+      "amountUsdApprox": "0.05",
+      "token": {
+        "chain": "eip155:42161",
+        "symbol": "USDC",
+        "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+      },
       "paymentMethod": "input_token",
       "quoteTreatment": "included_in_quote"
     },
@@ -238,29 +263,32 @@ Fees are reported as quote-level aggregates. `userGas` is paid on top of the quo
 }
 ```
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `userGas` | object | Estimated total native gas for **all** user-executed on-chain actions in the quote. If a quote has an approval and a transfer, this is the aggregate of both. Paid from the user's wallet, on top of the quote. |
-| `gas` | object | **Deprecated.** Same entry as `userGas`; use `userGas` instead. |
-| `user` | object | Total fee the route charges the user inside the quoted amounts. On intent routes it is the sum of `protocol`, `dex`, and `execution`. |
-| `protocol` | object | The route provider's own margin. |
-| `dex` | object | What the route's swaps lose to pool fees and price impact against market prices, at their expected outputs. One line for all swaps in the quote (source and destination chain). `0` on routes without a swap. |
-| `execution` | object | Gas the route provider spends to deliver the output on the destination chain, including a destination swap's gas. |
-| `integrator` | object \| null | Integrator-configured fee, if any. Includes `bps` and `recipient` in addition to the standard fee fields. |
+| Field | Type | Presence | Description |
+|-------|------|----------|-------------|
+| `userGas` | object | Optional | Estimated total native gas for user-executed on-chain actions in the quote (e.g. approval + transfer/swap), paid from the user's wallet on top of the quote (`wallet_native`, `outside_quote`). Omitted by routes that do not estimate wallet gas. |
+| `gas` | object | Optional (**Deprecated**) | Legacy alias carrying the same entry as `userGas`. Use `userGas` instead. |
+| `user` | object | Optional | Total fee charged to the user by the route. Check `quoteTreatment` and `paymentMethod` to see whether it is already reflected in quoted amounts or paid on top. Omitted when zero or not applicable. When a route also reports `protocol`, `dex`, and `execution`, those component lines sum to `user`. |
+| `protocol` | object | Optional | Protocol fee / spread component of `user`, when reported by the route. |
+| `dex` | object | Optional | Estimated DEX pool fees and price impact against market prices across swaps in the quote, when reported and priceable by the route. Omitted when a route does not emit a breakdown or when a swapped token has no market price. |
+| `execution` | object | Optional | Destination execution and delivery gas component of `user`, when reported by the route. May be `paymentMethod: "sponsored"` with `quoteTreatment: "informational"` when sponsored. |
+| `integrator` | object \| null | Optional | Integrator-configured fee, if any. Exact structure will be published soon. |
 
-`protocol`, `dex`, and `execution` are present on intent routes; other routes may report only `user`.
+Which fee lines are populated depends on the execution route (always inspect each returned entry's `paymentMethod` and `quoteTreatment` dynamically rather than hardcoding by `backend.type`):
 
-On intent routes, all lines inside the quote (`user`, `protocol`, `dex`, `execution`) are stated in USDC on the source chain. When the user deposits that USDC, their `paymentMethod` is `input_token`. When the user deposits another token, which a swap on the source chain turns into USDC first, their `paymentMethod` is `route_token`.
+- **`intent`**: `userGas`, `user`, `protocol`, `dex` (when priceable), `execution`.
+- **`its`**: `user` only.
+- **`gateway` / `gateway-express`**: `user` only.
+- **`same-chain`**: `userGas`, optional `user` (omitted when zero).
 
 Each fee entry contains:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `amount` | string | Fee amount in base units of `token` |
-| `amountUsdApprox` | string | Approximate USD value. Informational only. |
-| `token` | object | The fee token: `chain`, `symbol`, and either `address` or `type: "native"` |
-| `paymentMethod` | string | How the fee is paid (see below) |
-| `quoteTreatment` | string | Whether the fee is already reflected in quote amounts (see below) |
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `amount` | string | Yes | Fee amount in base units of `token` |
+| `amountUsdApprox` | string | No | Approximate USD value. Informational only; omitted when unavailable. |
+| `token` | object | Yes | The fee token: `chain`, `symbol`, and either `address` (for token contracts/issued assets) or `type: "native"` (for chain native gas tokens) |
+| `paymentMethod` | string | Yes | How the fee is paid (see below) |
+| `quoteTreatment` | string | Yes | Whether the fee is already reflected in quote amounts (see below) |
 
 **`paymentMethod` values**
 
@@ -284,9 +312,9 @@ Each fee entry contains:
 
 ### Actions
 
-The ordered list of on-chain actions the user must execute, in sequence, to start the transfer. Each action is a chain-agnostic envelope (`id`, `label`, `type`, `chain`) with a chain-specific payload, discriminated by `payload.type` (e.g. [`evm_transaction`](/rfq/actions#evm_transaction), [`solana_instructions`](/rfq/actions#solana_instructions), [`deposit_address`](/rfq/actions#deposit_address)).
+The ordered list of on-chain actions the user must execute, in sequence, to start the transfer or swap. Each action is a chain-agnostic envelope (`id`, `label`, `type`, `chain`) with a chain-specific payload, discriminated by `payload.type` ([`evm_transaction`](/rfq/actions#evm_transaction), [`solana_instructions`](/rfq/actions#solana_instructions), [`xrpl_payment`](/rfq/actions#xrpl_payment), [`deposit_address`](/rfq/actions#deposit_address)).
 
-The action envelope and all payload formats are documented in [User Actions](/rfq/actions). See the [full example](#full-example) below for a typical approve-and-transfer action sequence.
+See [User Actions](/rfq/actions) for the full schema and wallet-signing requirements.
 
 ## XRP Ledger
 
@@ -302,7 +330,7 @@ Most issued tokens are issued by Axelar's XRPL account, which can always pay the
 
 ## Errors
 
-Invalid requests return an HTTP error status with a structured error body:
+Invalid or refused requests return an HTTP error status with a structured error body:
 
 ```json
 {
@@ -319,29 +347,33 @@ Invalid requests return an HTTP error status with a structured error body:
 
 | HTTP Status | Code | Meaning |
 |-------------|------|---------|
-| 400 | `INVALID_REQUEST` | Malformed body, missing required field, or invalid field value |
+| 400 | `INVALID_REQUEST` | Malformed body, missing required field, invalid field value, invalid address, or unachievable precision |
 | 400 | `AMOUNT_TOO_SMALL` | `amount` is too small for the route: it rounds to zero at the destination token's decimals, it's no more than the relayer fee of a transfer from the XRP Ledger, or it would arrive on Solana as fewer than the 650,240 lamports of native SOL a new account needs |
-| 403 | `ADDRESS_BLOCKED` | `sender` or `recipient` is blocked |
+| 403 | `ADDRESS_BLOCKED` | `sender` or `recipient` was rejected by address screening |
 | 422 | `UNSUPPORTED_CHAIN` | `fromChain` or `toChain` is not supported |
 | 422 | `UNSUPPORTED_TOKEN` | `fromToken` or `toToken` is not supported on the given chain |
-| 422 | `UNSUPPORTED_ROUTE` | Both assets are supported but no backend serves this pair |
+| 422 | `UNSUPPORTED_ROUTE` | Both assets are known, or the request is well-formed, but no backend serves this pair |
 | 422 | `AMOUNT_OUT_OF_RANGE` | `amount` is below the route minimum or above the route maximum |
+| 422 | `FEE_ON_TRANSFER_TOKEN` | A token on the route charges a fee on every transfer and cannot be quoted reliably |
+| 422 | `FLOW_LIMIT_EXCEEDED` | The route's token flow limit cannot accommodate this amount in the current window |
+| 422 | `ROUTE_CLOSED` | The ITS hub froze or doesn't register one of the route's chains |
+| 422 | `FEE_UNPRICED` | The relayer fee estimate can't price every hop of the route in the token that pays it; try another token or destination |
 | 422 | `DESTINATION_NOT_ACTIVATED` | The XRP Ledger recipient's account doesn't hold the base reserve in XRP, and this payment wouldn't bring it there |
 | 422 | `DESTINATION_NEEDS_TRUSTLINE` | The XRP Ledger recipient has no trust line for the token, or one without room for the amount |
 | 422 | `DESTINATION_REFUSES_PAYMENT` | The XRP Ledger recipient's settings refuse the payment, e.g. a required destination tag, deposit authorization, or a trust line that is frozen or not authorized by the issuer |
 | 422 | `BRIDGE_BALANCE_EXCEEDED` | Axelar's XRPL account pays the token out of what it holds, and holds less than the transfer delivers; the message gives its balance. Try a smaller amount |
-| 422 | `ROUTE_CLOSED` | The ITS hub froze or doesn't register one of the route's chains |
-| 422 | `FEE_UNPRICED` | The relayer fee estimate can't price every hop of the route in the token that pays it; try another token or destination |
-| 422 | other codes | The transfer can't go through as quoted, and the code says why, e.g. `FLOW_LIMIT_EXCEEDED` or `FEE_ON_TRANSFER_TOKEN` |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
-| 503 | `DESTINATION_UNVERIFIED` | The XRP Ledger couldn't confirm the recipient can receive the transfer, or Axelar's XRPL account can't pay the token out right now; retry later |
-| 503 | `ROUTE_UNVERIFIED` | The ITS hub couldn't confirm the route is open; retry shortly |
+| 502 | `UPSTREAM_ERROR` | No upstream quote source was available; retry shortly |
+| 503 | `OVERLOADED` | Service or upstream dependency is at capacity; retry shortly |
 | 503 | `FEE_UNAVAILABLE` | The relayer fee couldn't be estimated right now; retry shortly |
-| 502, 503, 504 | e.g. `OVERLOADED` | A dependency is unavailable or at capacity; retry shortly |
+| 503 | `ROUTE_UNVERIFIED` | The ITS hub couldn't confirm the route is open; retry shortly |
+| 503 | `DESTINATION_UNVERIFIED` | The XRP Ledger couldn't confirm the recipient can receive the transfer, or Axelar's XRPL account can't pay the token out right now; retry later |
+| 503 | `SCREENING_UNAVAILABLE` | Address screening is temporarily unavailable; retry shortly |
+| 504 | `UPSTREAM_TIMEOUT` | Request exceeded the server's time budget; retry shortly |
 
 <Callout type="info">
-  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later or try a different amount.
+  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later, try a different amount, or try `MIN_OUTPUT` instead of `EXACT_OUTPUT`.
 </Callout>
 
 ## Full Example
@@ -356,7 +388,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
     "fromToken": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
     "toChain": "eip155:8453",
     "toToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-    "amount": "1000000",
+    "amount": "100000000",
     "orderType": "EXACT_INPUT",
     "sender": "0x...",
     "recipient": "0x..."
@@ -370,7 +402,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
   "quotes": [
     {
       "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
-      "selectionReason": "highest_output",
+      "selectionReason": "best_available",
       "backend": {
         "type": "intent",
         "name": "Axelar Intents",
@@ -379,7 +411,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
         },
         "metadata": {}
       },
-      "estimatedTimeSeconds": 45,
+      "estimatedTimeSeconds": 15,
       "validity": {
         "type": "expires_at",
         "quoteExpiresAt": "2026-06-09T12:34:56Z",
@@ -388,20 +420,20 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
       "input": {
         "chain": "eip155:42161",
         "token": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
-        "amount": "1000000",
-        "amountUsdApprox": "1.00"
+        "amount": "100000000",
+        "amountUsdApprox": "100.00"
       },
       "output": {
         "chain": "eip155:8453",
         "token": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
-        "amount": "995000",
-        "minimumAmount": "995000",
-        "amountUsdApprox": "0.995"
+        "amount": "99750000",
+        "minimumAmount": "99750000",
+        "amountUsdApprox": "99.75"
       },
       "fees": {
         "userGas": {
-          "amount": "1200000000000000",
-          "amountUsdApprox": "4.20",
+          "amount": "120000000000000",
+          "amountUsdApprox": "0.42",
           "token": {
             "chain": "eip155:42161",
             "symbol": "ETH",
@@ -411,8 +443,41 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
           "quoteTreatment": "outside_quote"
         },
         "user": {
-          "amount": "2500000",
-          "amountUsdApprox": "2.50",
+          "amount": "250000",
+          "amountUsdApprox": "0.25",
+          "token": {
+            "chain": "eip155:42161",
+            "symbol": "USDC",
+            "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "paymentMethod": "input_token",
+          "quoteTreatment": "included_in_quote"
+        },
+        "protocol": {
+          "amount": "200000",
+          "amountUsdApprox": "0.20",
+          "token": {
+            "chain": "eip155:42161",
+            "symbol": "USDC",
+            "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "paymentMethod": "input_token",
+          "quoteTreatment": "included_in_quote"
+        },
+        "dex": {
+          "amount": "0",
+          "amountUsdApprox": "0.00",
+          "token": {
+            "chain": "eip155:42161",
+            "symbol": "USDC",
+            "address": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831"
+          },
+          "paymentMethod": "input_token",
+          "quoteTreatment": "included_in_quote"
+        },
+        "execution": {
+          "amount": "50000",
+          "amountUsdApprox": "0.05",
           "token": {
             "chain": "eip155:42161",
             "symbol": "USDC",
@@ -426,13 +491,13 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
       "actions": [
         {
           "id": "approve",
-          "label": "Approve token",
+          "label": "Approve 100 USDC",
           "type": "approval",
           "chain": "eip155:42161",
           "payload": {
             "type": "evm_transaction",
             "from": "0x...",
-            "to": "0x...",
+            "to": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
             "data": "0x...",
             "value": "0",
             "gasLimit": "60000"
@@ -440,7 +505,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
         },
         {
           "id": "transfer",
-          "label": "Start transfer",
+          "label": "Deposit 100 USDC",
           "type": "transaction",
           "chain": "eip155:42161",
           "payload": {
