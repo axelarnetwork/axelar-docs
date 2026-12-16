@@ -36,7 +36,7 @@ The response may contain multiple quotes from different execution routes, sorted
 | `toChain` | string | Yes | Destination chain, CAIP-2 identifier. Set equal to `fromChain` to request a same-chain swap. |
 | `toToken` | string | Yes | Destination token identifier on `toChain` |
 | `amount` | string | Yes | Amount in base units, as a decimal string. Interpreted according to `orderType`. |
-| `orderType` | string | Yes | `EXACT_INPUT`, `EXACT_OUTPUT`, or `MIN_OUTPUT`. See [Order Types](#order-types). |
+| `orderType` | string | Yes | `EXACT_INPUT`, `EXACT_OUTPUT`, `MIN_OUTPUT`, or `EXPECTED_OUTPUT`. See [Order Types](#order-types). |
 | `sender` | string | Yes | Address that will execute the actions and provide the input funds. For smart wallets, pass the account address that calls the contract (`msg.sender`), not the signing key. |
 | `recipient` | string | Yes | Address that receives the output on `toChain` |
 | `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (`0`–`10000`; e.g. `100` = 1%). See [Slippage](#slippage). |
@@ -71,9 +71,11 @@ The response may contain multiple quotes from different execution routes, sorted
 
 **`EXACT_INPUT`** — `amount` is the exact source amount the user will send (`input.amount`). The quote returns the expected destination amount (`output.amount`) and the guaranteed minimum (`output.minimumAmount`).
 
-**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. Not all routes support exact-output delivery (for example, routes that include a DEX swap may decline `EXACT_OUTPUT` or treat `amount` as a guaranteed floor); using `MIN_OUTPUT` is encouraged when a guaranteed minimum is acceptable.
+**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. Not all routes support exact-output delivery (for example, routes that include a DEX swap may decline `EXACT_OUTPUT` or treat `amount` as a guaranteed floor); use `MIN_OUTPUT` when a guaranteed floor is needed or `EXPECTED_OUTPUT` when an approximate target is acceptable.
 
-**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. The recipient receives at least `amount`, and on routes with execution-time pricing any surplus goes to the recipient.
+**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, `slippageTolerance` buffers `input.amount` so the guaranteed floor covers `amount`, and any surplus goes to the recipient.
+
+**`EXPECTED_OUTPUT`** — `amount` is the target destination amount the user expects to receive (`output.amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, the delivered amount may land above or below `amount` (bounded below by `output.minimumAmount` per `slippageTolerance`).
 
 ### Slippage
 
@@ -157,7 +159,7 @@ Some routes may include additional route-specific timestamps in `validity` (for 
 
 ### Input and Output
 
-For executable quotes, `input.amount` is always the **exact amount the user must send** — including for `EXACT_OUTPUT` and `MIN_OUTPUT` requests, where it is the computed source amount.
+For executable quotes, `input.amount` is always the **exact amount the user must send** — including for `EXACT_OUTPUT`, `MIN_OUTPUT`, and `EXPECTED_OUTPUT` requests, where it is the computed source amount.
 
 ```json
 {
@@ -358,7 +360,7 @@ Invalid or refused requests return an HTTP error status with a structured error 
 | 504 | `UPSTREAM_TIMEOUT` | Request exceeded the server's time budget; retry shortly |
 
 <Callout type="info">
-  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later, try a different amount, or try `MIN_OUTPUT` instead of `EXACT_OUTPUT`.
+  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later, try a different amount, or try `MIN_OUTPUT` or `EXPECTED_OUTPUT` instead of `EXACT_OUTPUT`.
 </Callout>
 
 ## Full Example
