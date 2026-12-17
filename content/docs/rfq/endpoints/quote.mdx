@@ -42,6 +42,8 @@ The response may contain multiple quotes from different execution routes, sorted
 | `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (`0`–`10000`; e.g. `100` = 1%). See [Slippage](#slippage). |
 | `options` | object | No | Per-request preferences that shape the returned quote without changing its economics. See [Options](#options). |
 
+When `toChain` equals `fromChain`, the quote is a swap on that chain, served by the `same-chain` backend. Its tokens may be the chain's native token or any ERC-20 on it, whether or not [`GET /rfq/v1/tokens`](/rfq/endpoints/tokens) lists them. A chain without swap support answers `UNSUPPORTED_ROUTE`.
+
 ### Options
 
 `options` carries optional preferences about how the quote is built. Omitting the object, or any field inside it, applies the defaults below. Unknown fields are rejected with `INVALID_REQUEST`.
@@ -71,7 +73,7 @@ The response may contain multiple quotes from different execution routes, sorted
 
 **`EXACT_INPUT`** — `amount` is the exact source amount the user will send (`input.amount`). The quote returns the expected destination amount (`output.amount`) and the guaranteed minimum (`output.minimumAmount`).
 
-**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. Not all routes support exact-output delivery (for example, routes that include a DEX swap may decline `EXACT_OUTPUT` or treat `amount` as a guaranteed floor); use `MIN_OUTPUT` when a guaranteed floor is needed or `EXPECTED_OUTPUT` when an approximate target is acceptable.
+**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support exact-output delivery; use `MIN_OUTPUT` when a guaranteed floor is needed or `EXPECTED_OUTPUT` when an approximate target is acceptable.
 
 **`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, `slippageTolerance` buffers `input.amount` so the guaranteed floor covers `amount`, and any surplus goes to the recipient.
 
@@ -79,7 +81,7 @@ The response may contain multiple quotes from different execution routes, sorted
 
 ### Slippage
 
-`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points (`0`–`10000`). It applies to quotes whose output depends on execution-time pricing — such as routes that execute a DEX swap. On those quotes, `output.minimumAmount` reflects the slippage floor enforced on-chain, and execution reverts rather than delivering less than `output.minimumAmount`.
+`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points (`0`–`10000`). It applies to quotes whose output depends on execution-time pricing — for example, a same-chain swap or a route that swaps into `toToken` on a destination-chain DEX. On an `EXACT_INPUT` or `EXPECTED_OUTPUT` request, `output.minimumAmount` reflects the slippage floor enforced on-chain, and execution reverts rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` or `MIN_OUTPUT` request, `output.minimumAmount` is at least the requested `amount`, and the tolerance raises `input.amount` instead.
 
 For quotes with a firm output — where the route delivers a fixed amount with no execution-time price variance — `slippageTolerance` has no effect and `output.minimumAmount` equals `output.amount`.
 
@@ -101,7 +103,7 @@ When omitted, routes that need a tolerance apply their own default. Some routes 
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `quoteId` | string | Unique identifier for this quote. Pass to [`GET /rfq/v1/status`](/rfq/endpoints/status) to track execution. |
+| `quoteId` | string | Unique identifier for this quote: `quote_` followed by a UUID, issued by the API whichever route serves the quote. Pass to [`GET /rfq/v1/status`](/rfq/endpoints/status) to track execution. |
 | `selectionReason` | string | Informational reason why this quote is ranked at its position (e.g. `preferred_backend`, `alternative`, `only_route`, `best_available`, `highest_output`). Treat as an extensible string. |
 | `backend` | object | The execution route serving this quote ([Backend](#backend)) |
 | `estimatedTimeSeconds` | number | Estimated end-to-end fulfillment time, in seconds |
@@ -132,7 +134,7 @@ Identifies the execution route serving the quote, along with route-specific trac
 |-------|------|-------------|
 | `type` | string | Execution route discriminator: `intent`, `its`, `gateway`, `gateway-express`, or `same-chain` |
 | `name` | string | Human-readable route provider name |
-| `tracking` | object | Route-specific tracking identifiers (e.g. `swapId`, `actionId`, or `{}` when none applies) |
+| `tracking` | object | The route's own identifier for the transfer, next to the API's `quoteId`: `swapId` for `intent` routes, `actionId` for Axelar backends, and their own ID for other integrations (or `{}` when none applies) |
 | `metadata` | object | Additional route-specific metadata (e.g. `{ "provider": "acme-dex" }` or `{}`) |
 
 ### Validity
@@ -316,6 +318,18 @@ The ordered list of on-chain actions the user must execute, in sequence, to star
 
 See [User Actions](/rfq/actions) for the full schema and wallet-signing requirements.
 
+## XRP Ledger
+
+The XRP Ledger is `xrpl:0` (`xrpl:1` on testnet). Its native token is `XRP`. An issued token is `<currency>.<issuer>`, where the currency code is three characters or 40 hex digits, e.g. `SHX.rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw` or `5041584700000000000000000000000000000000.rfmS3zqrQrka8wVyhXifEeyTwe8AMz2Yhw`. A `sender` or `recipient` there is a classic address (`r...`).
+
+**From the XRP Ledger.** XRP and the issued tokens [`GET /rfq/v1/tokens?chain=xrpl:0`](/rfq/endpoints/tokens) lists can be sent from the XRP Ledger. The quote has one action, an [`xrpl_payment`](/rfq/actions#xrpl_payment): a `Payment` of `input.amount` to Axelar's XRPL account, with memos naming the destination and the relayer fee. The fee comes out of the input, in the same token (`fees.user` is `included_in_quote`). Sign the payment as returned, or it won't match the quote.
+
+To send an issued token, `sender` needs a trust line for it holding at least `input.amount`. The API doesn't check this, and the ledger refuses a payment the sender can't fund. The XRP Ledger keeps 16 significant digits of an issued value, so an `EXACT_INPUT` amount with more, or an `EXACT_OUTPUT` amount no such payment delivers exactly, answers `400 INVALID_REQUEST`. If Axelarscan can't price the route's relayer fee in the token, the request answers `422 FEE_UNPRICED`; try another token or destination.
+
+**To the XRP Ledger.** Before quoting, the API checks that the ledger would apply the final payment to `recipient`. If it wouldn't, the request fails with a code that names the fix: `DESTINATION_NOT_ACTIVATED`, `DESTINATION_NEEDS_TRUSTLINE` or `DESTINATION_REFUSES_PAYMENT`. If the check can't finish, it answers `503 DESTINATION_UNVERIFIED`. Retry shortly. See [Errors](#errors).
+
+Most issued tokens are issued by Axelar's XRPL account, which can always pay them out. A few, such as Circle's USDC (`5553444300000000000000000000000000000000.rGm7WCVp9gb4jZHWTEtGUr4dd74z2XuWhE`, listed as `USDC.xrpl`), are issued by someone else and paid out of what Axelar's account holds. A transfer that delivers more than that balance answers `422 BRIDGE_BALANCE_EXCEEDED`, with the balance in the message; try a smaller amount. The quote doesn't reserve the balance. If Axelar's account holds none of the token, or the issuer has frozen it or charges a transfer fee, the request answers `503 DESTINATION_UNVERIFIED` until that changes.
+
 ## Errors
 
 Invalid or refused requests return an HTTP error status with a structured error body:
@@ -336,7 +350,7 @@ Invalid or refused requests return an HTTP error status with a structured error 
 | HTTP Status | Code | Meaning |
 |-------------|------|---------|
 | 400 | `INVALID_REQUEST` | Malformed body, missing required field, invalid field value, invalid address, or unachievable precision |
-| 400 | `AMOUNT_TOO_SMALL` | Amount is below the route's deliverable minimum (e.g. floors to zero at destination decimals, below relayer minimum, or below Solana new-account rent minimum on native SOL unwrap) |
+| 400 | `AMOUNT_TOO_SMALL` | `amount` is too small for the route: it rounds to zero at the destination token's decimals, it's no more than the relayer fee of a transfer from the XRP Ledger, or it would arrive on Solana as fewer than the 650,240 lamports of native SOL a new account needs |
 | 403 | `ADDRESS_BLOCKED` | `sender` or `recipient` was rejected by address screening |
 | 422 | `UNSUPPORTED_CHAIN` | `fromChain` or `toChain` is not supported |
 | 422 | `UNSUPPORTED_TOKEN` | `fromToken` or `toToken` is not supported on the given chain |
@@ -344,18 +358,19 @@ Invalid or refused requests return an HTTP error status with a structured error 
 | 422 | `AMOUNT_OUT_OF_RANGE` | `amount` is below the route minimum or above the route maximum |
 | 422 | `FEE_ON_TRANSFER_TOKEN` | A token on the route charges a fee on every transfer and cannot be quoted reliably |
 | 422 | `FLOW_LIMIT_EXCEEDED` | The route's token flow limit cannot accommodate this amount in the current window |
-| 422 | `ROUTE_CLOSED` | The route is temporarily closed or frozen on the underlying bridge hub |
-| 422 | `FEE_UNPRICED` | The relayer fee cannot be priced for every hop in the fee token |
-| 422 | `DESTINATION_NOT_ACTIVATED` | Destination account is not activated (e.g. XRP Ledger account below base reserve) |
-| 422 | `DESTINATION_NEEDS_TRUSTLINE` | Destination account lacks a trust line (or trust line headroom) for the token |
-| 422 | `DESTINATION_REFUSES_PAYMENT` | Destination account or trust line settings refuse the transfer |
+| 422 | `ROUTE_CLOSED` | The ITS hub froze or doesn't register one of the route's chains |
+| 422 | `FEE_UNPRICED` | The relayer fee estimate can't price every hop of the route in the token that pays it; try another token or destination |
+| 422 | `DESTINATION_NOT_ACTIVATED` | The XRP Ledger recipient's account doesn't hold the base reserve in XRP, and this payment wouldn't bring it there |
+| 422 | `DESTINATION_NEEDS_TRUSTLINE` | The XRP Ledger recipient has no trust line for the token, or one without room for the amount |
+| 422 | `DESTINATION_REFUSES_PAYMENT` | The XRP Ledger recipient's settings refuse the payment, e.g. a required destination tag, deposit authorization, or a trust line that is frozen or not authorized by the issuer |
+| 422 | `BRIDGE_BALANCE_EXCEEDED` | Axelar's XRPL account pays the token out of what it holds, and holds less than the transfer delivers; the message gives its balance. Try a smaller amount |
 | 429 | `RATE_LIMITED` | Too many requests |
 | 500 | `INTERNAL_ERROR` | Unexpected server error; safe to retry |
 | 502 | `UPSTREAM_ERROR` | No upstream quote source was available; retry shortly |
 | 503 | `OVERLOADED` | Service or upstream dependency is at capacity; retry shortly |
-| 503 | `FEE_UNAVAILABLE` | Relayer fee estimate is temporarily unavailable; retry shortly |
-| 503 | `ROUTE_UNVERIFIED` | Underlying bridge hub status could not be confirmed; retry shortly |
-| 503 | `DESTINATION_UNVERIFIED` | Destination ledger could not confirm recipient eligibility; retry shortly |
+| 503 | `FEE_UNAVAILABLE` | The relayer fee couldn't be estimated right now; retry shortly |
+| 503 | `ROUTE_UNVERIFIED` | The ITS hub couldn't confirm the route is open; retry shortly |
+| 503 | `DESTINATION_UNVERIFIED` | The XRP Ledger couldn't confirm the recipient can receive the transfer, or Axelar's XRPL account can't pay the token out right now; retry later |
 | 503 | `SCREENING_UNAVAILABLE` | Address screening is temporarily unavailable; retry shortly |
 | 504 | `UPSTREAM_TIMEOUT` | Request exceeded the server's time budget; retry shortly |
 
@@ -388,7 +403,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
 {
   "quotes": [
     {
-      "quoteId": "quote_0196a3f2-7c4d-7e2b-9a10-4c5d6e7f8a9b",
+      "quoteId": "quote_0b6e6c4e-3c0b-4a43-9a3e-2f6f1b7c9d10",
       "selectionReason": "best_available",
       "backend": {
         "type": "intent",
