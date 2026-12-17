@@ -36,7 +36,7 @@ The response may contain multiple quotes from different execution routes, sorted
 | `toChain` | string | Yes | Destination chain, CAIP-2 identifier. Set equal to `fromChain` to request a same-chain swap. |
 | `toToken` | string | Yes | Destination token identifier on `toChain` |
 | `amount` | string | Yes | Amount in base units, as a decimal string. Interpreted according to `orderType`. |
-| `orderType` | string | Yes | `EXACT_INPUT`, `EXACT_OUTPUT`, or `MIN_OUTPUT`. See [Order Types](#order-types). |
+| `orderType` | string | Yes | `EXACT_INPUT`, `EXACT_OUTPUT`, `MIN_OUTPUT`, or `EXPECTED_OUTPUT`. See [Order Types](#order-types). |
 | `sender` | string | Yes | Address that will execute the actions and provide the input funds. For smart wallets, pass the account address that calls the contract (`msg.sender`), not the signing key. |
 | `recipient` | string | Yes | Address that receives the output on `toChain` |
 | `slippageTolerance` | number | No | Maximum acceptable output slippage, in basis points (`0`–`10000`; e.g. `100` = 1%). See [Slippage](#slippage). |
@@ -73,13 +73,15 @@ When `toChain` equals `fromChain`, the quote is a swap on that chain, served by 
 
 **`EXACT_INPUT`** — `amount` is the exact source amount the user will send (`input.amount`). The quote returns the expected destination amount (`output.amount`) and the guaranteed minimum (`output.minimumAmount`).
 
-**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support exact-output delivery; using `MIN_OUTPUT` is encouraged when a guaranteed minimum is acceptable.
+**`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support exact-output delivery; use `MIN_OUTPUT` when a guaranteed floor is needed or `EXPECTED_OUTPUT` when an approximate target is acceptable.
 
-**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. The recipient receives at least `amount`, and on routes with execution-time pricing any surplus goes to the recipient.
+**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, `slippageTolerance` buffers `input.amount` so the guaranteed floor covers `amount`, and any surplus goes to the recipient.
+
+**`EXPECTED_OUTPUT`** — `amount` is the target destination amount the user expects to receive (`output.amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, the delivered amount may land above or below `amount` (bounded below by `output.minimumAmount` per `slippageTolerance`).
 
 ### Slippage
 
-`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points (`0`–`10000`). It applies to quotes whose output depends on execution-time pricing — for example, a same-chain swap or a route that swaps into `toToken` on a destination-chain DEX. On an `EXACT_INPUT` request, `output.minimumAmount` reflects the slippage floor enforced on-chain, and execution reverts rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` or `MIN_OUTPUT` request, `output.minimumAmount` is at least the requested `amount`, and the tolerance raises `input.amount` instead.
+`slippageTolerance` bounds how far the delivered output may fall below the quoted estimate, in basis points (`0`–`10000`). It applies to quotes whose output depends on execution-time pricing — for example, a same-chain swap or a route that swaps into `toToken` on a destination-chain DEX. On an `EXACT_INPUT` or `EXPECTED_OUTPUT` request, `output.minimumAmount` reflects the slippage floor enforced on-chain, and execution reverts rather than delivering less than `output.minimumAmount`. On an `EXACT_OUTPUT` or `MIN_OUTPUT` request, `output.minimumAmount` is at least the requested `amount`, and the tolerance raises `input.amount` instead.
 
 For quotes with a firm output — where the route delivers a fixed amount with no execution-time price variance — `slippageTolerance` has no effect and `output.minimumAmount` equals `output.amount`.
 
@@ -159,7 +161,7 @@ Some routes may include additional route-specific timestamps in `validity` (for 
 
 ### Input and Output
 
-For executable quotes, `input.amount` is always the **exact amount the user must send** — including for `EXACT_OUTPUT` and `MIN_OUTPUT` requests, where it is the computed source amount.
+For executable quotes, `input.amount` is always the **exact amount the user must send** — including for `EXACT_OUTPUT`, `MIN_OUTPUT`, and `EXPECTED_OUTPUT` requests, where it is the computed source amount.
 
 ```json
 {
@@ -373,7 +375,7 @@ Invalid or refused requests return an HTTP error status with a structured error 
 | 504 | `UPSTREAM_TIMEOUT` | Request exceeded the server's time budget; retry shortly |
 
 <Callout type="info">
-  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later, try a different amount, or try `MIN_OUTPUT` instead of `EXACT_OUTPUT`.
+  A supported route with no currently available pricing is not an error. The API returns `200` with `"quotes": []` — request a quote again later, try a different amount, or try `MIN_OUTPUT` or `EXPECTED_OUTPUT` instead of `EXACT_OUTPUT`.
 </Callout>
 
 ## Full Example
