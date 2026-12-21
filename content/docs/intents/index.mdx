@@ -1,0 +1,48 @@
+---
+title: Axelar Intents
+description: Fast cross-chain transfers and swaps settled over Axelar GMP, with permissionless refunds.
+icon: BookOpen
+---
+
+import { IntentLifecycle } from '@/components/intent-lifecycle';
+
+Axelar Intents is a cross-chain intents protocol built on [Axelar General Message Passing (GMP)](/gmp/overview). Users deposit funds on a source chain under quote terms agreed off-chain, a solver fills the recipient on the destination chain from its own inventory, and the solver later claims the source deposit once [Axelar verifiers](/infrastructure/verifiers) verify the fill over GMP.
+
+Because the solver fronts liquidity on the destination chain, users receive funds in seconds rather than waiting for full cross-chain finality — while user funds on the source chain remain protected by Axelar GMP verification and permissionless refunds.
+
+<Callout type="info" title="Integrate through the RFQ API">
+  The primary way to use Axelar Intents is through the [Axelar RFQ API](/rfq). Request executable quotes from [`POST /rfq/v1/quote`](/rfq/endpoints/quote), execute the returned on-chain [actions](/rfq/actions), and track settlement with [`GET /rfq/v1/status`](/rfq/endpoints/status). Direct interaction with the `AxelarIntents` contracts is generally only needed for verification, indexing, or triggering a permissionless self-refund.
+</Callout>
+
+<Callout title="Using an AI agent?">
+  Give it [`llms.txt`](https://docs.axelar.dev/llms.txt): an index of every page
+  of these docs, each linked to its Markdown, so the agent can read the pages it
+  needs. The bot icon next to GitHub in the sidebar copies its link, and **Copy
+  Markdown** at the top of each page copies that page.
+</Callout>
+
+## Lifecycle at a Glance
+
+The same upgradable `AxelarIntents` contract runs on every supported chain. It holds deposits on the source chain and handles fills on the destination chain.
+
+<IntentLifecycle />
+
+The source contract locks the user's deposit under the agreed `SwapQuote` terms. What happens next depends on whether the solver pays the recipient by `fillDeadline`.
+
+- **Fill and claim.** The solver verifies the deposit, calls `fulfill()` on the destination chain to pay the recipient, then calls `claim()` or `claimToken()` to collect the deposit.
+- **Refund.** If the deadline passes without a fill, anyone can call `refund()` on the destination chain. The full deposit goes back to `quote.user` regardless of who requests the refund.
+
+Each claim or refund request sends a GMP message to the source chain. Axelar verifiers approve the message, then the source contract checks its origin and the deposit witness before releasing funds.
+
+## Key Properties
+
+- **Fast user execution, GMP-secured settlement:** Users get fast fills from solver inventory, while settlement of the user's source deposit is gated on [Axelar GMP](/gmp/overview) verification by Axelar verifiers.
+- **User funds cannot be claimed without a verified fill:** The source `AxelarIntents` contract will not release a deposit to the solver unless it receives an authenticated GMP claim message from the registered peer `AxelarIntents` contract on the quoted destination chain proving the fill occurred.
+- **Permissionless refunds:** If an intent is not filled by `fillDeadline`, **anyone** can call `refund` on the destination `AxelarIntents` contract to send a GMP refund message back to the source chain and return the full deposit to `quote.user`.
+- **Single-interface integration:** Through the [RFQ API](/rfq), `intent` quotes sit alongside [ITS](/its/overview), Gateway, and same-chain routes behind one uniform schema.
+
+## Next Steps
+
+- [How It Works](/intents/how-it-works) — contract architecture, quote commitments, fund safety, permissionless refunds, and messaged fills.
+- [Deployments](/intents/deployments) — supported mainnet and testnet chains and `AxelarIntents` contract addresses.
+- [Axelar RFQ API](/rfq) — request quotes, execute user actions, and poll transfer status.

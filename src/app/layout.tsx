@@ -23,7 +23,7 @@ export const metadata: Metadata = {
     default: appName,
   },
   description:
-    'Documentation for Axelar: network infrastructure, General Message Passing, the Interchain Token Service and the RFQ API.',
+    'Documentation for Axelar: network infrastructure, General Message Passing, the Interchain Token Service, Axelar Intents and the RFQ API.',
   // Favicon / touch icon live in `public/` (served from the site root) rather
   // than as Next `app/icon.*` file-convention assets, so they're declared
   // explicitly here for the <link rel="icon"> tags to be emitted on every route.
