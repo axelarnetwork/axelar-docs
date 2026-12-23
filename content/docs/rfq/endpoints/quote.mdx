@@ -75,7 +75,7 @@ When `toChain` equals `fromChain`, the quote is a swap on that chain, served by 
 
 **`EXACT_OUTPUT`** — `amount` is the exact destination amount the user wants delivered. The quote returns the exact source amount (`input.amount`) the user must send. For a quote whose output is priced at execution time, such as a same-chain swap, `amount` is the guaranteed minimum (`output.minimumAmount`), and `output.amount` is the expected amount, at or above it. Not all routes support exact-output delivery; use `MIN_OUTPUT` when a guaranteed floor is needed or `EXPECTED_OUTPUT` when an approximate target is acceptable.
 
-**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, `slippageTolerance` buffers `input.amount` so the guaranteed floor covers `amount`, and any surplus goes to the recipient.
+**`MIN_OUTPUT`** — `amount` is the minimum destination amount the recipient must receive (`output.minimumAmount >= amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, `slippageTolerance` buffers `input.amount` so the guaranteed floor covers `amount`; execution targets `output.amount` (at or above `output.minimumAmount`).
 
 **`EXPECTED_OUTPUT`** — `amount` is the target destination amount the user expects to receive (`output.amount`). The quote returns the exact source amount (`input.amount`) the user must send. On routes with execution-time pricing, the delivered amount may land above or below `amount` (bounded below by `output.minimumAmount` per `slippageTolerance`).
 
@@ -227,7 +227,7 @@ Fees are reported as quote-level aggregates. **Every field in `fees` is optional
       "paymentMethod": "input_token",
       "quoteTreatment": "included_in_quote"
     },
-    "protocol": {
+    "solver": {
       "amount": "200000",
       "amountUsdApprox": "0.20",
       "token": {
@@ -269,15 +269,15 @@ Fees are reported as quote-level aggregates. **Every field in `fees` is optional
 |-------|------|----------|-------------|
 | `userGas` | object | Optional | Estimated total native gas for user-executed on-chain actions in the quote (e.g. approval + transfer/swap), paid from the user's wallet on top of the quote (`wallet_native`, `outside_quote`). Omitted by routes that do not estimate wallet gas. |
 | `gas` | object | Optional (**Deprecated**) | Legacy alias carrying the same entry as `userGas`. Use `userGas` instead. |
-| `user` | object | Optional | Total fee charged to the user by the route. Check `quoteTreatment` and `paymentMethod` to see whether it is already reflected in quoted amounts or paid on top. Omitted when zero or not applicable. When a route also reports `protocol`, `dex`, and `execution`, those component lines sum to `user`. |
-| `protocol` | object | Optional | Protocol fee / spread component of `user`, when reported by the route. |
+| `user` | object | Optional | Total fee charged to the user by the route. Check `quoteTreatment` and `paymentMethod` to see whether it is already reflected in quoted amounts or paid on top. Omitted when zero or not applicable. When a route also reports `solver`, `dex`, and `execution`, those component lines sum to `user`. |
+| `solver` | object | Optional | Solver fee component of `user`, when reported by the route. |
 | `dex` | object | Optional | Estimated DEX pool fees and price impact against market prices across swaps in the quote, when reported and priceable by the route. Omitted when a route does not emit a breakdown or when a swapped token has no market price. |
 | `execution` | object | Optional | Destination execution and delivery gas component of `user`, when reported by the route. May be `paymentMethod: "sponsored"` with `quoteTreatment: "informational"` when sponsored. |
 | `integrator` | object \| null | Optional | Integrator-configured fee, if any. Exact structure will be published soon. |
 
 Which fee lines are populated depends on the execution route (always inspect each returned entry's `paymentMethod` and `quoteTreatment` dynamically rather than hardcoding by `backend.type`):
 
-- **`intent`**: `userGas`, `user`, `protocol`, `dex` (when priceable), `execution`.
+- **`intent`**: `userGas`, `user`, `solver`, `dex` (when priceable), `execution`.
 - **`its`**: `user` only.
 - **`gateway` / `gateway-express`**: `user` only.
 - **`same-chain`**: `userGas`, optional `user` (omitted when zero).
@@ -455,7 +455,7 @@ curl -X POST 'https://api.axelar.network/rfq/v1/quote' \
           "paymentMethod": "input_token",
           "quoteTreatment": "included_in_quote"
         },
-        "protocol": {
+        "solver": {
           "amount": "200000",
           "amountUsdApprox": "0.20",
           "token": {
