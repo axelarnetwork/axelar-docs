@@ -337,26 +337,40 @@ journalctl -u vald.service -f -n 100
 axelard tx snapshot register-proxy $BROADCASTER_ADDRESS --from validator --chain-id $CHAIN_ID
 ```
 
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
+```
+
 ## Create validator
 
 ```bash
-# set temporary variables for create-validator command
+# set temporary variables for validator.json
 IDENTITY="YOUR_KEYBASE_IDENTITY" # optional
 AMOUNT=PUT_AMOUNT_OF_TOKEN_YOU_WANT_TO_DELEGATE
 DENOM=uaxl
 
-axelard tx staking create-validator --yes \
- --amount $AMOUNT$DENOM \
- --moniker $MONIKER \
- --commission-rate="0.10" \
- --commission-max-rate="0.20" \
- --commission-max-change-rate="0.01" \
- --min-self-delegation="1" \
- --pubkey="$(axelard tendermint show-validator)" \
- --from validator \
- -b block \
- --identity=$IDENTITY \
- --chain-id $CHAIN_ID
+cat > validator.json <<EOF
+{
+  "pubkey": $(axelard tendermint show-validator),
+  "amount": "$AMOUNT$DENOM",
+  "moniker": "$MONIKER",
+  "identity": "$IDENTITY",
+  "commission-rate": "0.10",
+  "commission-max-rate": "0.20",
+  "commission-max-change-rate": "0.01",
+  "min-self-delegation": "1"
+}
+EOF
+
+axelard tx staking create-validator validator.json --yes --from validator --chain-id $CHAIN_ID
+```
+
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
 ```
 
 ## Register external chains
