@@ -1,0 +1,10 @@
+{
+  "title": "Intents",
+  "description": "Fast cross-chain fills settled over Axelar GMP",
+  "root": true,
+  "pages": [
+    "index",
+    "how-it-works",
+    "deployments"
+  ]
+}

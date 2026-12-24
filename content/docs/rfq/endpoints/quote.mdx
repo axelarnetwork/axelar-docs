@@ -132,7 +132,7 @@ Identifies the execution route serving the quote, along with route-specific trac
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `type` | string | Execution route discriminator: `intent`, `its`, `gateway`, `gateway-express`, or `same-chain` |
+| `type` | string | Execution route discriminator: `intent` ([Axelar Intents](/intents)), `its`, `gateway`, `gateway-express`, or `same-chain` |
 | `name` | string | Human-readable route provider name |
 | `tracking` | object | The route's own identifier for the transfer, next to the API's `quoteId`: `swapId` for `intent` routes, `actionId` for Axelar backends, and their own ID for other integrations (or `{}` when none applies) |
 | `metadata` | object | Additional route-specific metadata (e.g. `{ "provider": "acme-dex" }` or `{}`) |

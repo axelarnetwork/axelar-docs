@@ -1,0 +1,40 @@
+---
+title: Deployments
+description: Supported chains and AxelarIntents contract addresses on mainnet and testnet.
+icon: FileCode
+---
+
+Every supported chain deploys the same upgradable `AxelarIntents` proxy contract. Always interact with the **proxy** address below (and prefer requesting quotes and executable actions through the [Axelar RFQ API](/rfq)).
+
+<Tabs groupId="network" persist items={["Mainnet", "Testnet"]}>
+<Tab value="Mainnet">
+
+| Chain | CAIP-2 | `AxelarIntents` (Proxy) | `AxelarIntentsExecutor` |
+|-------|--------|-------------------------|-------------------------|
+| Ethereum | `eip155:1` | `0x88c59c19d54AFcb83594ab4B24F67907cfF08102` | `0x1Ce4D792151d9735809373d6c7689cfa0de91896` |
+| Arbitrum | `eip155:42161` | `0x88c59c19d54AFcb83594ab4B24F67907cfF08102` | `0x1Ce4D792151d9735809373d6c7689cfa0de91896` |
+| Base | `eip155:8453` | `0x88c59c19d54AFcb83594ab4B24F67907cfF08102` | `0x1Ce4D792151d9735809373d6c7689cfa0de91896` |
+| Avalanche | `eip155:43114` | `0x88c59c19d54AFcb83594ab4B24F67907cfF08102` | `0x1Ce4D792151d9735809373d6c7689cfa0de91896` |
+| Arc | `eip155:5042` | `0xFDd02eB1149eb8cbeF990dFC7E3E043d8Ee72E32` | `0x24018E548B73f61Df766642E49d86EeC65631B32` |
+
+</Tab>
+<Tab value="Testnet">
+
+| Chain | CAIP-2 | `AxelarIntents` (Proxy) | `AxelarIntentsExecutor` |
+|-------|--------|-------------------------|-------------------------|
+| Ethereum Sepolia | `eip155:11155111` | `0x57f3A1305010D7c88A83D48f00D7E2b80E990245` | `0x43C620ee63a25f41Bb11772Fcc75939951bF341D` |
+| Arbitrum Sepolia | `eip155:421614` | `0x57f3A1305010D7c88A83D48f00D7E2b80E990245` | `0x43C620ee63a25f41Bb11772Fcc75939951bF341D` |
+| Base Sepolia | `eip155:84532` | `0x57f3A1305010D7c88A83D48f00D7E2b80E990245` | `0x43C620ee63a25f41Bb11772Fcc75939951bF341D` |
+| Avalanche Fuji | `eip155:43113` | `0x57f3A1305010D7c88A83D48f00D7E2b80E990245` | `0x43C620ee63a25f41Bb11772Fcc75939951bF341D` |
+| Arc Testnet | `eip155:5042002` | `0xdd987EDA114f3dD0900d58B7e25f215fc040DA3B` | `0xcC71b0365b8D8492c7672a58659558d496Ba3085` |
+
+</Tab>
+</Tabs>
+
+## Notes
+
+- **`AxelarIntents` (Proxy)** holds user deposits on the source chain and handles fills, claims, and permissionless refunds. On Ethereum, Arbitrum, Base, and Avalanche, it shares a deterministic address across chains; Arc uses its own deployment address.
+- **`AxelarIntentsExecutor`** is a separate, stateless public caller used when a fill carries an executable destination message, keeping arbitrary contract calls isolated from the proxy that holds user deposits.
+- **Axelar Gateway & Gas Service:** Addresses for the underlying Axelar Gateway and Axelar Gas Service on every connected chain are listed on [Chains and contracts](/infrastructure/network/chains-and-contracts) (see also the [GMP contract reference](/gmp/integrations/evm/gmp-contracts)).
+- **Chain UIDs:** Each chain's `chainUid` in `SwapQuote` is `keccak256(bytes(caip2))` (for example, `keccak256("eip155:1")` for Ethereum). You can also query `thisChainUid()` directly on any `AxelarIntents` proxy.
+- **Querying live chain/token availability:** Use [`GET /rfq/v1/chains`](/rfq/endpoints/chains) and [`GET /rfq/v1/tokens?backend=intent`](/rfq/endpoints/tokens) for the currently active chains and tokens served by the RFQ API.

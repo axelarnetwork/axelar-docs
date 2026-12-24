@@ -1,0 +1,110 @@
+---
+title: How It Works
+description: How AxelarIntents contracts protect user deposits with GMP verification and guarantee permissionless refunds.
+icon: ShieldCheck
+---
+
+Every chain supported by Axelar Intents runs the same upgradable `AxelarIntents` proxy contract. On each transfer, the source chain's `AxelarIntents` holds the user's deposit, and the destination chain's `AxelarIntents` records the solver's fill and dispatches settlement messages back to the source over [Axelar GMP](/gmp/overview).
+
+<Callout type="info">
+  Integrators do not need to construct `SwapQuote` structs or call `AxelarIntents` directly — use the [Axelar RFQ API](/rfq) to fetch ready-to-sign quote actions and track status.
+</Callout>
+
+## Quote Binding (`swapId`)
+
+Before any on-chain transaction, the user and solver agree off-chain (via [`POST /rfq/v1/quote`](/rfq/endpoints/quote)) on a `SwapQuote` specifying:
+
+- **Source terms:** source chain UID (`keccak256(bytes(caip2))`), source `AxelarIntents` contract, `user` (the fixed refund recipient), `sourceSolver` (claim payee), `sourceToken`, and `minSourceAmount`.
+- **Destination terms:** destination chain UID, destination `AxelarIntents` contract, `destRecipient`, `destSolver`, `destToken`, `minDestAmount`, and optional `destMessageHash` (zero for plain transfers).
+- **Replay & expiry bounds:** `nonce`, `depositDeadline`, and `fillDeadline`.
+
+Both chains derive the same unique identifier by hashing all 16 fields of the quote in fixed order:
+
+```text
+swapId = keccak256(abi.encode(quote))
+```
+
+Because `swapId` commits to every term of the quote, neither party can alter the recipient, token, minimum amount, or deadlines after deposit — any altered quote produces a different `swapId` and cannot settle the original deposit.
+
+## How User Funds Stay Safe
+
+User funds deposited on the source chain remain locked in `AxelarIntents` until a solver proves an on-chain fill on the destination chain **and** [Axelar verifiers](/infrastructure/verifiers) verify and approve the cross-chain GMP message:
+
+1. **Deposit on the source chain (`deposit` / `depositFor`)**
+   - The source `AxelarIntents` contract verifies the chain, contract identity, deadlines, peer registration, and solver authorization, pulls the user's tokens (or accepts native `msg.value`), and checks that the actual received amount is at least `minSourceAmount`.
+   - It records a single source witness hash keyed by `swapId`, committing to `(swapId, user, sourceSolver, sourceToken, sourceAmount, settlementChainUid)` and emits `Deposited(swapId, user, sourceSolver, sourceAmount)`.
+   - Once deposited, the contract **cannot** release those funds to anyone except through an authenticated inbound GMP message from the registered peer contract on the quoted destination chain.
+
+2. **Atomic fill on the destination chain (`fulfill`)**
+   - After observing the finalized source deposit, `destSolver` calls `fulfill` on the destination `AxelarIntents` contract before `fillDeadline`, paying at least `minDestAmount` of `destToken` to `destRecipient` (or executing a destination contract call via `AxelarIntentsExecutor` for [messaged fills](#messaged-fills)).
+   - Payout (and any destination call) and storage of the destination fill commitment happen in the **same atomic transaction** — if the payout or target call reverts, no fill commitment is written. A solver cannot record a fill without completing the agreed delivery.
+
+3. **Claim and Axelar verifier approval (`claim` / `claimToken`)**
+   - After filling, `destSolver` calls `claim` (or batched `claimToken`, up to 256 swaps per batch) on the destination `AxelarIntents` contract and pays native GMP gas to the [Axelar Gas Service](/gmp/gas/gas-service).
+   - The destination contract verifies the caller matches `destSolver` and every witness matches an on-chain fill commitment, then calls the Axelar Gateway (`callContract`) to dispatch a claim GMP message to the source chain.
+   - **Axelar verifiers** observe the destination transaction, verify the `ContractCall` event, and vote to approve the GMP message on the source chain's Axelar Gateway.
+   - Only after the source Gateway marks the message approved does the source `AxelarIntents` contract execute `_execute`: it authenticates `(sourceChain, sourceAddress)` against its peer registry, verifies the witness hash matches the live deposit for `swapId`, marks the deposit `CLAIMED`, and releases `sourceAmount` to `sourceSolver`.
+
+4. **Pause and deauthorization resilience**
+   - The operator can pause new deposits or fills, or revoke solver authorization, to halt new activity if needed.
+   - **Claims, refunds, and inbound GMP settlement remain open** even when deposits or fills are paused, or when a solver is deauthorized or a peer route is deactivated — so deposits already in flight can always settle or refund.
+
+## Permissionless Refunds
+
+If a deposit is not filled by `fillDeadline` — whether because the solver went offline, ran out of inventory, or rejected a mismatched deposit — the user's funds are never stuck. Anyone can trigger a refund permissionlessly.
+
+### Why Refunds Start on the Destination Chain
+
+Only the destination chain knows authoritatively whether the solver filled the swap before `fillDeadline`. Both fills and refunds check the **same destination-chain clock**:
+
+- **Fills** are accepted only while `block.timestamp <= quote.fillDeadline`.
+- **Refunds** open strictly afterward, when `block.timestamp > quote.fillDeadline`.
+
+Because fills close before refunds open on the same chain, an unfilled `swapId` (`destSwaps(swapId)` empty after `fillDeadline`) can **never** be filled later. This guarantees mutual exclusion: a deposit can either be claimed by the solver **or** refunded to the user, never both.
+
+### How to Trigger a Permissionless Refund
+
+After `quote.fillDeadline` has passed on the destination chain:
+
+1. **Call `refund(SwapQuote quote, uint256 sourceAmount)` on the destination `AxelarIntents` contract**, attaching native gas (`msg.value > 0`) for the [Axelar Gas Service](/gmp/gas/gas-service) to relay the GMP message back to the source chain:
+   - **Anyone can call `refund`** — the user, a solver, a relayer, or any third party.
+   - `quote` is the exact `SwapQuote` from the deposit transaction's calldata.
+   - `sourceAmount` is the exact amount credited in the source chain's `Deposited(swapId, user, sourceSolver, sourceAmount)` event.
+2. **Destination checks & GMP dispatch:**
+   - The destination `AxelarIntents` contract verifies that `quote` targets that chain and contract, `block.timestamp > quote.fillDeadline`, `sourceAmount >= quote.minSourceAmount`, and `destSwapStates[swapId]` is empty (never fulfilled).
+   - It dispatches a GMP refund message (`CMD_REFUND`) to the source chain via the Axelar Gateway and emits `RefundRequested(swapId, sourceChainUid)`.
+3. **GMP verification & repayment on the source chain:**
+   - Axelar verifiers verify and approve the destination-to-source GMP message.
+   - The source `AxelarIntents` contract authenticates the message origin, verifies the witness hash matches the live deposit, marks the swap `REFUNDED`, and transfers the full `sourceAmount` **to `quote.user`** (regardless of who called `refund` or paid the GMP gas).
+
+<Callout type="info" title="Safe retries">
+  Calling `refund` writes no permanent state on the destination chain. If a caller accidentally passes the wrong `sourceAmount`, the source contract safely rejects the witness without consuming the deposit, and `refund` can be called again with the exact `Deposited.sourceAmount`.
+</Callout>
+
+## Messaged Fills
+
+In addition to plain token transfers, an intent can trigger an arbitrary contract call on the destination chain in the same transaction as the fill:
+
+- **Committed in the quote:** For a plain transfer, `quote.destMessageHash` is `bytes32(0)` and `destMessage` is empty. For a messaged fill, `quote.destMessageHash` commits to `keccak256(destMessage)` and `quote.destRecipient` is the destination contract to call. Both `deposit` on the source chain and `fulfill` on the destination chain verify that `keccak256(destMessage) == quote.destMessageHash`, so neither the target nor the calldata can be altered after deposit.
+- **Isolated execution via `AxelarIntentsExecutor`:** Rather than making external calls from the `AxelarIntents` proxy that holds user deposits, `fulfill` forwards the fill funds and `destMessage` to the stateless [`AxelarIntentsExecutor`](/intents/deployments) contract. The executor verifies that `destRecipient` has deployed code, delivers the funds, and invokes the target.
+- **Atomic with the fill:** If the destination target reverts, the entire `fulfill` transaction rolls back and no fill commitment is recorded — so the solver cannot claim the source deposit, and the user retains the ability to refund after `fillDeadline`. Successful return data is discarded, so targets must revert to signal failure.
+
+### Message Modes
+
+The first byte of `destMessage` selects how `AxelarIntentsExecutor` funds the target and handles unspent tokens:
+
+| Prefix byte | Packed format | Funding & leftover behavior |
+|-------------|---------------|-----------------------------|
+| `0x01` (pull) | `0x01` + 20-byte `leftoverRecipient` + raw calldata | For ERC-20, approves the target for `destAmount`, invokes the target, resets the allowance to `0`, and sends any unspent balance above the pre-fill baseline to `leftoverRecipient`. For native tokens, attaches `destAmount` and sweeps any returned change to `leftoverRecipient`. |
+| `0x02` (push) | `0x02` + raw calldata | Transfers ERC-20 tokens directly to the target before calling it (or attaches native `destAmount`). The target is responsible for handling any change. |
+
+<Callout type="warn" title="AxelarIntentsExecutor is a shared public caller">
+  Every messaged fill on a chain calls its target from the same `AxelarIntentsExecutor` address, and any quote can choose its own target and calldata. Never grant `AxelarIntentsExecutor` privileged roles, standing token allowances, or caller-based cancel/refund rights — anything left behind on the executor after a call returns can be used by a subsequent messaged fill. Integrations that need sender-bound rights should route through their own contract that binds ownership from calldata.
+</Callout>
+
+## Trust Model Summary
+
+- **Axelar GMP security:** Settlement of every claim and refund depends on Axelar verifiers approving destination-to-source messages through the Axelar Gateway.
+- **No solver custody of user deposits:** Solvers cannot touch source deposits before filling on the destination and obtaining GMP verification; users cannot be front-run out of a refund once `fillDeadline` expires without a fill.
+- **Operator & upgrade governance:** Each `AxelarIntents` deployment is an upgradable proxy controlled by its owner, with an operator managing peer chain registrations, solver authorization, and emergency pauses. Even during pauses, in-flight claims and refunds remain executable.
+- **Token verification:** The contracts do not enforce a token allow-list on destination fills — wallets and front ends (or the [RFQ API](/rfq)) should verify token addresses before users deposit.
