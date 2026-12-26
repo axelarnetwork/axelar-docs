@@ -7,7 +7,7 @@ Changes are made to existing Amplifier settings through community governance. Yo
 ## Prerequisites
 
 - Access to the Axelar command-line interface, `axelard` (see [Node setup](/infrastructure/node/setup))
-- 2,000 AXL for each proposal, either from your [own wallet](/infrastructure/node/basic#create-an-account) or through a community member who can fund the proposal within one hour of posting
+- 2,000 AXL on testnet or 150,000 AXL on mainnet for each proposal, either from your [own wallet](/infrastructure/node/basic#create-an-account) or through a community member who can fund the proposal within one hour of posting
 - A running [RPC endpoint](/infrastructure/network/endpoints) or [Axelar node](/infrastructure/node/setup)
 
 ## Community Forum introduction
@@ -31,8 +31,10 @@ Once the 7 day feedback period has passed, submit the proposal on-chain via the 
     export VERIFIER_AXELAR_ADDRESS="axelar16dxsfhyegy40e4eqfxee5jw5gyy2xxtcw4t2na"
     export NETWORK_GOV_ADDRESS="axelar10d07y265gmmuvt4z0w9aw880jnsr700j7v9daj"
     export RPC="https://axelar-testnet-rpc.qubelabs.io:443"
+    export CHAIN_ID="axelar-testnet-lisbon-3" # axelar-dojo-1 on mainnet
     export SERVICE_NAME="amplifier"
     export GAS_PRICE="0.007uaxl"
+    export DEPOSIT="2000000000uaxl" # 150000000000uaxl on mainnet
     export NAME="My Verifier Name" # Your verifier name
     export PROPOSAL_URL="https://community.axelar.network/..." # Your proposal URL
 ```
@@ -53,9 +55,10 @@ axelard tx wasm submit-proposal execute-contract $SERVICE_REGISTRY_ADDRESS \
     --title="Add $NAME to approved verifier set" \
     --summary="Add $NAME to approved verifier set. Proposal Link: $PROPOSAL_URL" \
     --authority $NETWORK_GOV_ADDRESS \
-    --deposit=2000000000uaxl \
+    --deposit=$DEPOSIT \
     --keyring-backend test \
     --from wallet \
     --gas auto --gas-adjustment 1.5 --gas-prices $GAS_PRICE \
+    --chain-id $CHAIN_ID \
     --node $RPC
 ```
