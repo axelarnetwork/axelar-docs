@@ -97,7 +97,7 @@ axelard tx bank send my_account {DEST_ADDR} {AMOUNT}uaxl --from my_account
 The above command does not work on a system that has not yet been properly configured. On a fresh, unconfigured system you would instead need to type
 
 ```bash
-echo $KEYRING_PASSWORD | ~/.axelar_testnet/bin/axelard tx bank send validator {DEST_ADDR} {AMOUNT}uaxl --from validator --gas auto --gas-adjustment 1.5 --chain-id axelar-testnet-lisbon-3 --home ~/.axelar_testnet
+echo $KEYRING_PASSWORD | ~/.axelar_testnet/bin/axelard tx bank send my_account {DEST_ADDR} {AMOUNT}uaxl --from my_account --gas auto --gas-adjustment 1.5 --chain-id axelar-testnet-lisbon-3 --home ~/.axelar_testnet
 ```
 
 Let us explain the changes:
