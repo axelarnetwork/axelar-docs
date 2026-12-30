@@ -19,21 +19,24 @@ There are two ways to sync your node:
 
 Download the latest Axelar blockchain snapshot for your chosen network (testnet or mainnet) from a provider:
 
-- [quicksync.io](https://quicksync.io/networks/axelar.html)
+| Provider                                                 | Networks                                                                                                              | Format     |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---------- |
+| [IBS](https://snapshot.ibs.team/)                        | Mainnet                                                                                                               | `.tar.zst` |
+| [Posthuman](https://snapshots.axelar.posthuman.digital/) | Mainnet                                                                                                               | `.tar.lz4` |
+| Polkachu                                                 | [Mainnet](https://polkachu.com/tendermint_snapshots/axelar), [Testnet](https://polkachu.com/testnets/axelar/snapshots) | `.tar.lz4` |
+| [QuickSync](https://quicksync.io/axelar)                 | Mainnet                                                                                                               | `.tar.zst` |
 
 <Callout emoji="💡">
-  Axelar does not support state sync, so a snapshot should be more than 100GB in
-  size.
+  Axelar does not support state sync. Snapshot sizes differ a lot between
+  providers, from tens to hundreds of GB.
 </Callout>
 
-The following instructions assume you downloaded the `pruned` snapshot from `quicksync.io`.
+Let `SNAPSHOT_FILE` denote the file name of the snapshot you downloaded.
 
-Let `SNAPSHOT_FILE` denote the file name of the snapshot you downloaded. Example file names:
+Install the tool for your snapshot's format:
 
-- **Mainnet:** `axelar-dojo-1-pruned.xyz.tar.lz4`
-- **Testnet:** `axelartestnet-lisbon-3-pruned.xyz.tar.lz4`
-
-Install `lz4`: [MacOS](https://formulae.brew.sh/formula/lz4) | [Ubuntu](https://snapcraft.io/install/lz4/ubuntu)
+- `lz4`: [MacOS](https://formulae.brew.sh/formula/lz4) | [Ubuntu](https://snapcraft.io/install/lz4/ubuntu)
+- `zstd`: [MacOS](https://formulae.brew.sh/formula/zstd) | [Ubuntu](https://packages.ubuntu.com/zstd)
 
 Decompress the downloaded snapshot into your `${AXELARD_HOME}/data` directory.
 
@@ -43,7 +46,11 @@ Decompress the downloaded snapshot into your `${AXELARD_HOME}/data` directory.
 # Remove any existing data if it exists
 rm -r ${AXELARD_HOME}/data
 
+# For a .tar.lz4 snapshot
 lz4 -dc --no-sparse [SNAPSHOT_FILE] | tar xfC - ${AXELARD_HOME}
+
+# For a .tar.zst snapshot
+zstd -dc [SNAPSHOT_FILE] | tar xfC - ${AXELARD_HOME}
 
 # Verify that snapshot data was uncompressed
 ls $AXELARD_HOME/data
