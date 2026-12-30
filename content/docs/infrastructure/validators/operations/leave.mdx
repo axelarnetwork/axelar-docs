@@ -7,7 +7,13 @@ title: "Leave the network as a validator"
 1. Deactivate your broadcaster account.
 
 ```bash
-axelard tx snapshot deactivate-proxy --from validator -y -b block
+axelard tx snapshot deactivate-proxy --from validator -y
+```
+
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
 ```
 
 2. Query your network’s key‐rotation window and (optionally) opt out of future rotations.
@@ -29,13 +35,19 @@ axelard query multisig params
 4. Release your staked coins.
 
 ```bash
-axelard tx staking unbond [axelarvaloper address] [amount]uaxl --from validator -y -b block
+axelard tx staking unbond [axelarvaloper address] [amount]uaxl --from validator -y
 ```
 
 eg:
 
 ```bash
-axelard tx staking unbond "$(axelard keys show validator --bech val -a)" 100000000uaxl --from validator -y -b block
+axelard tx staking unbond "$(axelard keys show validator --bech val -a)" 100000000uaxl --from validator -y
+```
+
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
 ```
 
 `amount` refers to how many coins you wish to remove from the stake. You can change the amount.

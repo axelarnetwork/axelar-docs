@@ -146,7 +146,7 @@ wget https://raw.githubusercontent.com/axelarnetwork/axelarate-community/main/co
 wget https://axelar-mainnet.s3.us-east-2.amazonaws.com/genesis.json -O $HOME/.axelar/config/genesis.json
 wget https://raw.githubusercontent.com/axelarnetwork/axelarate-community/main/resources/mainnet/seeds.toml -O $HOME/.axelar/config/seeds.toml
 
-# set external ip to your config.json file
+# set external ip to your config.toml file
 
 sed -i.bak 's/external_address = \"\"/external_address = \"'"$(curl -4 ifconfig.co)"':26656\"/g' $HOME/.axelar/config/config.toml
 
@@ -161,7 +161,7 @@ wget https://raw.githubusercontent.com/axelarnetwork/axelarate-community/main/co
 wget https://raw.githubusercontent.com/axelarnetwork/axelarate-community/main/resources/testnet/genesis.json -O $HOME/.axelar/config/genesis.json
 wget https://raw.githubusercontent.com/axelarnetwork/axelarate-community/main/resources/testnet/seeds.toml -O $HOME/.axelar/config/seeds.toml
 
-# set external ip to your config.json file
+# set external ip to your config.toml file
 sed -i.bak 's/external_address = \"\"/external_address = \"'"$(curl -4 ifconfig.co)"':26656\"/g' $HOME/.axelar/config/config.toml
 ````
 
@@ -337,26 +337,40 @@ journalctl -u vald.service -f -n 100
 axelard tx snapshot register-proxy $BROADCASTER_ADDRESS --from validator --chain-id $CHAIN_ID
 ```
 
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
+```
+
 ## Create validator
 
 ```bash
-# set temporary variables for create-validator command
+# set temporary variables for validator.json
 IDENTITY="YOUR_KEYBASE_IDENTITY" # optional
 AMOUNT=PUT_AMOUNT_OF_TOKEN_YOU_WANT_TO_DELEGATE
 DENOM=uaxl
 
-axelard tx staking create-validator --yes \
- --amount $AMOUNT$DENOM \
- --moniker $MONIKER \
- --commission-rate="0.10" \
- --commission-max-rate="0.20" \
- --commission-max-change-rate="0.01" \
- --min-self-delegation="1" \
- --pubkey="$(axelard tendermint show-validator)" \
- --from validator \
- -b block \
- --identity=$IDENTITY \
- --chain-id $CHAIN_ID
+cat > validator.json <<EOF
+{
+  "pubkey": $(axelard tendermint show-validator),
+  "amount": "$AMOUNT$DENOM",
+  "moniker": "$MONIKER",
+  "identity": "$IDENTITY",
+  "commission-rate": "0.10",
+  "commission-max-rate": "0.20",
+  "commission-max-change-rate": "0.01",
+  "min-self-delegation": "1"
+}
+EOF
+
+axelard tx staking create-validator validator.json --yes --from validator --chain-id $CHAIN_ID
+```
+
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+axelard query wait-tx [txhash]
 ```
 
 ## Register external chains

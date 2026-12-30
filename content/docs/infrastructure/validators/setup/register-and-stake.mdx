@@ -35,6 +35,12 @@ Go to the Axelar testnet faucet and send some free AXL testnet tokens to both `{
 $AXELARD_HOME/bin/axelard tx snapshot register-proxy {BROADCASTER_ADDR} --from validator --chain-id $AXELARD_CHAIN_ID --home $AXELARD_HOME --gas auto --gas-adjustment 1.4
 ```
 
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+$AXELARD_HOME/bin/axelard query wait-tx {TX_HASH}
+```
+
 ### Optional: check your broadcaster registration
 
 ```bash
@@ -51,10 +57,32 @@ Choose an amount `{STAKE_AMOUNT}` of AXL tokens you wish to stake. `{STAKE_AMOUN
 
 Choose a moniker `{MY_MONIKER}` for your validator. There are many other parameters you may choose for your validator. For simplicity these instructions specify default values for all other parameters.
 
+Write your validator's details to `validator.json`:
+
+```bash
+cat > validator.json <<EOF
+{
+  "pubkey": $($AXELARD_HOME/bin/axelard tendermint show-validator --home $AXELARD_HOME),
+  "amount": "{STAKE_AMOUNT}uaxl",
+  "moniker": "{MY_MONIKER}",
+  "commission-rate": "0.10",
+  "commission-max-rate": "0.20",
+  "commission-max-change-rate": "0.01",
+  "min-self-delegation": "1"
+}
+EOF
+```
+
 Make your `validator` account into an Axelar validator by staking AXL tokens:
 
 ```bash
-$AXELARD_HOME/bin/axelard tx staking create-validator --amount {STAKE_AMOUNT}uaxl --moniker "{MY_MONIKER}" --commission-rate="0.10" --commission-max-rate="0.20" --commission-max-change-rate="0.01" --min-self-delegation="1" --pubkey="$(axelard tendermint show-validator)" --from validator
+$AXELARD_HOME/bin/axelard tx staking create-validator validator.json --from validator --chain-id $AXELARD_CHAIN_ID --home $AXELARD_HOME
+```
+
+Wait for the transaction to be included in a block, using the `txhash` it printed, and check that `code` is `0`:
+
+```bash
+$AXELARD_HOME/bin/axelard query wait-tx {TX_HASH}
 ```
 
 ### Optional: Learn your valoper address
