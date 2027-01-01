@@ -6,6 +6,7 @@ import {
   Coins,
   MessagesSquare,
   Server,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { firstPageUrl, source } from '@/lib/source';
@@ -15,6 +16,7 @@ const sectionStyles: Record<string, { icon: LucideIcon; className: string }> = {
   infrastructure: { icon: Server, className: 'text-amber-500' },
   gmp: { icon: MessagesSquare, className: 'text-blue-500' },
   its: { icon: Coins, className: 'text-violet-500' },
+  intents: { icon: Zap, className: 'text-emerald-500' },
   rfq: { icon: ArrowLeftRight, className: 'text-fd-primary' },
 };
 

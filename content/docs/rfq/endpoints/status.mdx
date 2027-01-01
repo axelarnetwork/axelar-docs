@@ -256,7 +256,7 @@ The refund transaction landed on the source chain and the user has their funds b
 
 The transfer reached a terminal failure. `destination`, `output`, and `refund` stay `null`, and `details.reason` explains why when known (for example, `DESTINATION_EXECUTION_FAILED` or `HUB_EXECUTION_FAILED` on bridge routes, or `deposit_rejected` on intent routes).
 
-**Rejected deposit (`intent` routes):** An intent route reports `FAILED` with `details.reason` set to `deposit_rejected` when the deposit does not match its quote. The route does not fill this deposit and does not refund it. After `selfRefundAfter`, the deposit can be refunded through the `refund` function of the `AxelarIntents` contract on the destination chain.
+**Rejected deposit (`intent` routes):** An intent route reports `FAILED` with `details.reason` set to `deposit_rejected` when the deposit does not match its quote. The route does not fill this deposit and does not refund it. After `selfRefundAfter`, anyone can trigger a [permissionless refund](/intents/how-it-works#permissionless-refunds) through the `refund` function of the [`AxelarIntents`](/intents/deployments) contract on the destination chain.
 
 ```json
 {
